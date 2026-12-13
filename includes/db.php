@@ -18,8 +18,23 @@ final class Database
             PDO::ATTR_EMULATE_PREPARES => false,
         ];
 
-        if (defined('DB_SSL') && DB_SSL && defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
-            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = false;
+        if (defined('DB_SSL') && DB_SSL) {
+            if (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
+                $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = false;
+            }
+            if (defined('PDO::MYSQL_ATTR_SSL_CA')) {
+                $caCandidates = [
+                    (string) (getenv('VIGIE_DB_SSL_CA') ?: ''),
+                    '/etc/ssl/certs/ca-certificates.crt',
+                    '/etc/pki/tls/certs/ca-bundle.crt',
+                ];
+                foreach ($caCandidates as $caPath) {
+                    if ($caPath !== '' && is_file($caPath)) {
+                        $options[PDO::MYSQL_ATTR_SSL_CA] = $caPath;
+                        break;
+                    }
+                }
+            }
         }
 
         try {
