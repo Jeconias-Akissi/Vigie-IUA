@@ -46,7 +46,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <div class="iua-card-header">
                 <h1 class="h5 fw-semibold text-iua-navy mb-1">Connexion — Espace Administration</h1>
                 <p class="text-muted small mb-0">
-                    Accès réservé (Direction, Surveillant général, Administrateur).
+                    Accès réservé (Direction, Directrice Corniche, Surveillant général, Administrateur).
                 </p>
             </div>
             <div class="p-4">

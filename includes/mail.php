@@ -23,7 +23,7 @@ final class MailService
             'Localisation     : ' . ($signalement['localisation'] ?: 'Non précisée'),
             'Date d\'envoi     : ' . $signalement['created_at'],
             'Contact étudiant : ' . ($signalement['contact_etudiant'] ?: 'Anonyme'),
-            'Pièce jointe     : ' . ($signalement['photo_path'] ? 'Oui (consultable dans admin/direction.php)' : 'Aucune'),
+            'Pièce jointe     : ' . ($signalement['photo_path'] ? 'Oui (consultable dans l\'espace Directrice / Direction)' : 'Aucune'),
             '',
             'Description :',
             $signalement['description'],
@@ -32,7 +32,9 @@ final class MailService
             'Vigie IUA — Campus de la Corniche (Institut Universitaire d\'Abidjan)',
         ]);
 
-        self::dispatch((int) $signalement['id'], EMAIL_DIRECTRICE_CORNICHE, $sujet, $corps);
+        foreach (self::getDirectriceEmails() as $email) {
+            self::dispatch((int) $signalement['id'], $email, $sujet, $corps);
+        }
     }
 
     public static function sendApprovalNotification(array $signalement, string $directionNom): void
@@ -101,12 +103,23 @@ final class MailService
         }
     }
 
+    private static function getDirectriceEmails(): array
+    {
+        return self::getRoleEmails('directrice_corniche', EMAIL_DIRECTRICE_CORNICHE);
+    }
+
     private static function getSurveillantEmails(): array
     {
-        $emails = [EMAIL_SURVEILLANT_GENERAL];
+        return self::getRoleEmails('surveillant_general', EMAIL_SURVEILLANT_GENERAL);
+    }
+
+    private static function getRoleEmails(string $role, string $defaultEmail): array
+    {
+        $emails = [$defaultEmail];
         try {
             $pdo = Database::getConnection();
-            $stmt = $pdo->query("SELECT email FROM utilisateurs WHERE role = 'surveillant_general' AND actif = 1");
+            $stmt = $pdo->prepare('SELECT email FROM utilisateurs WHERE role = :role AND actif = 1');
+            $stmt->execute([':role' => $role]);
             foreach ($stmt->fetchAll() as $row) {
                 if (!empty($row['email']) && !in_array($row['email'], $emails, true)) {
                     $emails[] = (string) $row['email'];

@@ -201,6 +201,7 @@ const SENSITIVE_TYPES = ['harcelement', 'mauvais_comportements'];
 const ROLE_LABELS = [
     'admin' => 'Administrateur',
     'direction' => 'Direction',
+    'directrice_corniche' => 'Directrice de la Corniche',
     'surveillant_general' => 'Surveillant général',
     'vacataire' => 'Vacataire',
 ];

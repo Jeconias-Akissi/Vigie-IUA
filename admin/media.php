@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
-$user = Auth::requireRole(['direction', 'surveillant_general']);
+$user = Auth::requireRole(['direction', 'directrice_corniche', 'surveillant_general']);
 
 $filename = basename((string) ($_GET['file'] ?? ''));
 if ($filename === '' || !preg_match('/^[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i', $filename)) {
@@ -27,7 +27,7 @@ if (!$sig) {
     exit('Image introuvable.');
 }
 
-if ((int) $sig['est_sensible'] === 1 && $user['role'] !== 'direction') {
+if ((int) $sig['est_sensible'] === 1 && !in_array($user['role'], ['direction', 'directrice_corniche'], true)) {
     http_response_code(403);
     exit('Accès interdit à cette pièce jointe confidentielle.');
 }

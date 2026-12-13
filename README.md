@@ -12,6 +12,7 @@ Application web de signalement des pannes et dégradations pour le **campus de l
 - `admin/logout.php` : déconnexion sécurisée (`POST` avec jeton CSRF)
 - `admin/index.php` : redirection selon le rôle connecté (et refus pour le rôle vacataire)
 - `admin/direction.php` : espace Direction (file d'approbation `en_attente`, consultation en lecture seule des signalements routés au SG, statistiques, cas sensibles confidentiels et immuables)
+- `admin/directrice.php` : espace Directrice du département de la Corniche (consultation confidentielle et immuable des cas sensibles, alertes e-mail reçues, statistiques et suivi global du campus)
 - `admin/surveillant.php` : espace Surveillant général (file des signalements directs `transmis_sg`, demandes approuvées par la Direction, affectation aux vacataires et suivi jusqu'à résolution)
 - `admin/comptes.php` : espace Administrateur (création et gestion des comptes, sans inscription libre)
 - `admin/media.php` : accès protégé aux photos téléversées (les photos des cas sensibles sont réservées à la direction)
@@ -45,6 +46,7 @@ Application web de signalement des pannes et dégradations pour le **campus de l
 | --- | --- | --- | --- |
 | Administrateur | `admin@vigie-iua.ci` | `Admin@2026` | `admin/comptes.php` |
 | Direction | `direction@vigie-iua.ci` | `Direction@2026` | `admin/direction.php` |
+| Directrice de la Corniche | `directrice.corniche@iua-ci.org` | `Directrice@2026` | `admin/directrice.php` |
 | Surveillant général | `sg@vigie-iua.ci` | `Surveillant@2026` | `admin/surveillant.php` |
 | Vacataire 1 | `vacataire1@vigie-iua.ci` | `Vacataire@2026` | *Espace supprimé — utilisé pour l'affectation par le SG* |
 | Vacataire 2 | `vacataire2@vigie-iua.ci` | `Vacataire@2026` | *Espace supprimé — utilisé pour l'affectation par le SG* |

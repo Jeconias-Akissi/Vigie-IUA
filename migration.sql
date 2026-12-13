@@ -80,3 +80,13 @@ ALTER TABLE signalements
         'telecommande',
         'salle_non_nettoyee'
     ) NOT NULL;
+
+ALTER TABLE utilisateurs
+    MODIFY COLUMN role ENUM('admin', 'direction', 'directrice_corniche', 'surveillant_general', 'vacataire') NOT NULL;
+
+INSERT INTO utilisateurs (nom_complet, email, mot_de_passe_hash, role, telephone, actif) VALUES
+('Directrice du Département de la Corniche', 'directrice.corniche@iua-ci.org', '$2y$10$BCCqvdQlcRKYO.79GSNuIuMHXNacQr5vVKL6pjDO5zLdZWf9Iehhi', 'directrice_corniche', '+225 0100000004', 1)
+ON DUPLICATE KEY UPDATE
+    nom_complet = VALUES(nom_complet),
+    role = VALUES(role),
+    actif = VALUES(actif);

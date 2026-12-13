@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     nom_complet VARCHAR(120) NOT NULL,
     email VARCHAR(180) NOT NULL UNIQUE,
     mot_de_passe_hash VARCHAR(255) NOT NULL,
-    role ENUM('admin', 'direction', 'surveillant_general', 'vacataire') NOT NULL,
+    role ENUM('admin', 'direction', 'directrice_corniche', 'surveillant_general', 'vacataire') NOT NULL,
     telephone VARCHAR(30) NULL,
     actif TINYINT(1) NOT NULL DEFAULT 1,
     cree_par INT UNSIGNED NULL,
@@ -172,7 +172,8 @@ DELIMITER ;
 
 INSERT INTO utilisateurs (nom_complet, email, mot_de_passe_hash, role, telephone, actif) VALUES
 ('Administrateur Vigie IUA', 'admin@vigie-iua.ci', '$2y$10$MN0LaDQlYMj5Zu6sDBE8kuACXELVw7IBNTcjzOxunVU3cqB5Xq5cK', 'admin', '+225 0100000001', 1),
-('Directrice du Département de la Corniche', 'direction@vigie-iua.ci', '$2y$10$FwQDgtZJtpfcgn.OB1o0x.SU2fgar1gIjNWZtMPSuYO6UrNC5uNta', 'direction', '+225 0100000002', 1),
+('Direction du Campus de la Corniche', 'direction@vigie-iua.ci', '$2y$10$FwQDgtZJtpfcgn.OB1o0x.SU2fgar1gIjNWZtMPSuYO6UrNC5uNta', 'direction', '+225 0100000002', 1),
+('Directrice du Département de la Corniche', 'directrice.corniche@iua-ci.org', '$2y$10$BCCqvdQlcRKYO.79GSNuIuMHXNacQr5vVKL6pjDO5zLdZWf9Iehhi', 'directrice_corniche', '+225 0100000004', 1),
 ('Surveillant Général Corniche', 'sg@vigie-iua.ci', '$2y$10$W/.hQBtxIl31PMwPK/KWTOH7Ts0eRp7aDlNsRT6BKW7VoilDj1ZBW', 'surveillant_general', '+225 0100000003', 1),
 ('Kouassi Jean-Marc (Vacataire)', 'vacataire1@vigie-iua.ci', '$2y$10$siRvm9W5XidGzaE9I4GVquJ0RPKO/jwtygtkAhHwGngzOvMPqqwje', 'vacataire', '+225 0700000011', 1),
 ('Traoré Aminata (Vacataire)', 'vacataire2@vigie-iua.ci', '$2y$10$siRvm9W5XidGzaE9I4GVquJ0RPKO/jwtygtkAhHwGngzOvMPqqwje', 'vacataire', '+225 0700000012', 1)

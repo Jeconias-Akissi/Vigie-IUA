@@ -205,6 +205,8 @@ final class Auth
                 return app_url('/admin/comptes.php');
             case 'direction':
                 return app_url('/admin/direction.php');
+            case 'directrice_corniche':
+                return app_url('/admin/directrice.php');
             case 'surveillant_general':
                 return app_url('/admin/surveillant.php');
             case 'vacataire':

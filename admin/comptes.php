@@ -90,7 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $users = $pdo->query(
     'SELECT u.id, u.nom_complet, u.email, u.role, u.telephone, u.actif, u.created_at
      FROM utilisateurs u
-     ORDER BY FIELD(u.role, \'admin\', \'direction\', \'surveillant_general\', \'vacataire\'), u.nom_complet ASC'
+     ORDER BY FIELD(u.role, \'admin\', \'direction\', \'directrice_corniche\', \'surveillant_general\', \'vacataire\'), u.nom_complet ASC'
 )->fetchAll();
 
 $pageTitle = 'Gestion des comptes';
@@ -99,7 +99,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
 <div class="mb-4">
     <h1 class="h3 fw-semibold text-iua-navy mb-1">Administration — Gestion des comptes</h1>
     <p class="text-muted mb-0">
-        Création des comptes de la direction, du surveillant général et des vacataires (aucune inscription libre).
+        Création des comptes de la direction, de la directrice de la Corniche, du surveillant général et des vacataires (aucune inscription libre).
     </p>
 </div>
 
@@ -135,6 +135,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <label for="role" class="form-label fw-semibold">Rôle</label>
                         <select class="form-select" id="role" name="role" required>
                             <option value="direction">Direction</option>
+                            <option value="directrice_corniche">Directrice de la Corniche</option>
                             <option value="surveillant_general">Surveillant général</option>
                             <option value="vacataire" selected>Vacataire</option>
                             <option value="admin">Administrateur</option>
