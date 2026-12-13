@@ -1,0 +1,98 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/includes/bootstrap.php';
+
+$existingUser = Auth::user();
+if ($existingUser !== null) {
+    header('Location: ' . Auth::homeUrlForRole((string) $existingUser['role']));
+    exit;
+}
+
+$error = null;
+$emailValue = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    Csrf::requireValid();
+
+    $emailValue = trim((string) ($_POST['email'] ?? ''));
+    $password = (string) ($_POST['password'] ?? '');
+
+    if ($emailValue === '' || $password === '') {
+        $error = 'Veuillez saisir votre adresse e-mail et votre mot de passe.';
+    } else {
+        try {
+            $user = Auth::login($emailValue, $password);
+            if ($user !== null) {
+                header('Location: ' . Auth::homeUrlForRole((string) $user['role']));
+                exit;
+            }
+            $error = 'Identifiants invalides ou compte désactivé.';
+        } catch (DomainException $e) {
+            $error = $e->getMessage();
+        } catch (Throwable $e) {
+            error_log('[Vigie IUA Login] ' . $e->getMessage());
+            $error = 'Service d\'authentification temporairement indisponible.';
+        }
+    }
+}
+
+$pageTitle = 'Connexion Administration';
+require_once dirname(__DIR__) . '/includes/header.php';
+?>
+<div class="row justify-content-center py-4">
+    <div class="col-md-6 col-lg-5">
+        <div class="iua-card">
+            <div class="iua-card-header">
+                <h1 class="h5 fw-semibold text-iua-navy mb-1">Connexion — Espace Administration</h1>
+                <p class="text-muted small mb-0">
+                    Accès réservé (Direction, Surveillant général, Administrateur).
+                </p>
+            </div>
+            <div class="p-4">
+                <?php if ($error !== null): ?>
+                    <div class="alert alert-danger border-0" role="alert"><?= e($error) ?></div>
+                <?php endif; ?>
+
+                <form method="post" action="<?= e(app_url('/admin/login.php')) ?>" novalidate>
+                    <?= Csrf::input() ?>
+
+                    <div class="mb-3">
+                        <label for="email" class="form-label fw-semibold text-iua-navy">Adresse e-mail</label>
+                        <input
+                            type="email"
+                            class="form-control"
+                            id="email"
+                            name="email"
+                            required
+                            autofocus
+                            value="<?= e($emailValue) ?>"
+                            placeholder="nom@vigie-iua.ci"
+                        >
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="password" class="form-label fw-semibold text-iua-navy">Mot de passe</label>
+                        <input
+                            type="password"
+                            class="form-control"
+                            id="password"
+                            name="password"
+                            required
+                            placeholder="••••••••"
+                        >
+                    </div>
+
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-iua-primary btn-lg">Se connecter</button>
+                    </div>
+                </form>
+
+                <p class="small text-muted text-center mt-3 mb-0">
+                    Aucune inscription libre : les comptes sont créés par l'administrateur.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+<?php require_once dirname(__DIR__) . '/includes/footer.php'; ?>

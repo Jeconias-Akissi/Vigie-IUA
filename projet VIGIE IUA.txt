@@ -1,0 +1,21 @@
+projet VIGIE IUA 
+
+
+Crée une application web Vigie IUA pour signaler les pannes et dégradations du campus de la Corniche de l'Institut Universitaire d'Abidjan. Utilise HTML, CSS et Bootstrap pour l'interface, PHP pour la logique et MySQL pour la base de données.
+
+Arborescence :
+
+index.php : formulaire de signalement pour les étudiants
+signalement.php : traitement du formulaire
+confirmation.php : message après envoi
+css/ et js/ : styles et scripts
+admin/login.php : connexion
+admin/logout.php : déconnexion
+admin/direction.php : signalements en attente, statistiques, approbation
+admin/surveillant.php : demandes approuvées, affectation aux vacataires, suivi
+includes/ : connexion à la base et vérification de session
+database.sql : création des tables
+
+Fonctionnement : n'importe quel étudiant peut déposer un signalement sans compte, avec un type de problème, une description, une photo de taille limitée, et un contact facultatif. Un filtrage contrôle les signalements avant qu'ils n'arrivent à la direction. Les signalements de harcèlement et de mauvais comportements ne sont visibles que par la direction, sont envoyés par e-mail à la directrice du département de la Corniche, et ne peuvent plus être modifiés. Chaque approbation déclenche un e-mail au surveillant général.
+
+Sécurité : toutes les pages du dossier admin vérifient la session côté serveur et redirigent vers login.php si elle est absente. Les mots de passe sont hachés. Les comptes sont créés par l'administrateur, sans inscription libre.

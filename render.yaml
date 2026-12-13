@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: vigie-iua
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /index.php
+    envVars:
+      - key: VIGIE_DB_HOST
+        sync: false
+      - key: VIGIE_DB_PORT
+        value: "3306"
+      - key: VIGIE_DB_NAME
+        value: vigie_iua
+      - key: VIGIE_DB_USER
+        sync: false
+      - key: VIGIE_DB_PASS
+        sync: false
+      - key: VIGIE_DB_SSL
+        value: "0"
+      - key: VIGIE_IP_SALT
+        generateValue: true
+      - key: VIGIE_EMAIL_DIRECTRICE
+        value: directrice.corniche@iua-ci.org
+      - key: VIGIE_EMAIL_SG
+        value: surveillant.general@iua-ci.org
+      - key: VIGIE_EMAIL_FROM
+        value: ne-pas-repondre@vigie-iua.ci
