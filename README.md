@@ -1,58 +1,66 @@
 # Vigie IUA — Campus de la Corniche
 
-Application web de signalement des pannes et dégradations pour le **campus de la Corniche de l'Institut Universitaire d'Abidjan (IUA)**, réalisée en **HTML / CSS / Bootstrap 5 / JavaScript / PHP / MySQL**.
+Application web de signalement et de suivi des pannes, dégradations et incidents du **campus de la Corniche de l'Institut Universitaire d'Abidjan (IUA)**, réalisée en **HTML / CSS / Bootstrap 5 / JavaScript / PHP 8.3 / MySQL**.
 
 ## Arborescence du projet
 
-- `index.php` : formulaire de signalement public pour les étudiants (26 types regroupés par catégorie, sans création de compte)
-- `signalement.php` : traitement serveur du formulaire (filtrage, promotion par mots-clés critiques, validation de photo, routage à deux voies)
-- `confirmation.php` : affichage du message de confirmation après envoi
-- `css/style.css` & `js/app.js` : styles personnalisés (avec Bootstrap 5 local dans `vendor/bootstrap/`) et contrôles côté client
-- `admin/login.php` : page de connexion du personnel / administration (refuse l'accès aux comptes vacataires)
+- `index.php` : formulaire de signalement public pour les étudiants (26 types groupés par catégorie, localisation bâtiment/salle obligatoire, photo optionnelle jusqu'à 2 Mo, sans création de compte)
+- `signalement.php` : traitement serveur du formulaire (validation, filtrage, stockage photo en base MySQL `MEDIUMBLOB`, routage)
+- `confirmation.php` : confirmation après envoi avec numéro de suivi
+- `suivi.php` : page publique de suivi par numéro de référence (n'affiche que « Reçu » sans détail pour les cas sensibles)
+- `ping.php` : route légère de disponibilité renvoyant `OK` sans requête SQL
+- `robots.txt` & `sitemap.php` (`/sitemap.xml`) : fichiers d'indexation pour les moteurs de recherche
+- `img/logo-iua.png` : logo officiel de l'IUA
+- `css/style.css` & `js/app.js` : interface harmonisée sur la charte IUA (`#5092c2` sur fond blanc), Bootstrap 5 local dans `vendor/bootstrap/`
+- `admin/login.php` : connexion du personnel autorisé
 - `admin/logout.php` : déconnexion sécurisée (`POST` avec jeton CSRF)
-- `admin/index.php` : redirection selon le rôle connecté (et refus pour le rôle vacataire)
-- `admin/direction.php` : espace Direction (file d'approbation `en_attente`, consultation en lecture seule des signalements routés au SG, statistiques, cas sensibles confidentiels et immuables)
-- `admin/directrice.php` : espace Directrice du département de la Corniche (consultation confidentielle et immuable des cas sensibles, alertes e-mail reçues, statistiques et suivi global du campus)
-- `admin/surveillant.php` : espace Surveillant général (file des signalements directs `transmis_sg`, demandes approuvées par la Direction, affectation aux vacataires et suivi jusqu'à résolution)
-- `admin/comptes.php` : espace Administrateur (création et gestion des comptes, sans inscription libre)
-- `admin/media.php` : accès protégé aux photos téléversées (les photos des cas sensibles sont réservées à la direction)
-- `includes/` : configuration (`config.php`), connexion PDO (`db.php`), vérification de session (`auth.php`), CSRF (`csrf.php`), filtrage (`filtrage.php`), téléversement (`upload.php`), e-mails (`mail.php`), logique métier (`signalement_service.php`)
-- `database.sql` : création complète de la base `vigie_iua`, des tables (`utilisateurs`, `statuts`, `signalements`, `historique_statuts`, `journaux_emails`), des triggers d'immuabilité et des comptes initiaux
-- `migration.sql` : script `ALTER TABLE` / `INSERT` pour mettre à niveau une base `vigie_iua` existante sans perte de données
+- `admin/changer_mot_de_passe.php` : changement de mot de passe obligatoire à la première connexion (et accessible à tout moment)
+- `admin/index.php` : redirection selon le rôle connecté
+- `admin/direction.php` : espace **Direction IUA** (file d'approbation, décision finale sur les cas graves montés par la Directrice, suivi en lecture seule des demandes routées au SG, historique des décisions)
+- `admin/directrice.php` : espace **Directrice de la Corniche** (gestion des cas sensibles avec escalade vers la Direction, alertes e-mail, statistiques par type et par bâtiment)
+- `admin/surveillant.php` : espace **Surveillant général** (liste unifiée filtrée par onglets, mise à jour directe : *Bien reçu*, *En cours de résolution*, *Résolu*, *Non résolu* avec compte-rendu facultatif)
+- `admin/comptes.php` : espace **Administrateur** (création et gestion des comptes autorisés, sans inscription libre)
+- `admin/media.php` : diffusion sécurisée des photos stockées en base (`MEDIUMBLOB`), avec restriction stricte des cas sensibles à la Direction et à la Directrice
+- `includes/` : configuration (`config.php`), PDO (`db.php`), authentification (`auth.php`), CSRF (`csrf.php`), filtrage (`filtrage.php`), validation photo (`upload.php`), notifications (`mail.php`), logique métier (`signalement_service.php`), mise en page (`header.php`, `footer.php`)
+- `database.sql` : schéma complet pour une nouvelle installation
+- `migration.sql` : mise à niveau d'une base existante sans perte de données
 
-## Circuit de traitement à deux voies
+## Rôles et circuit de traitement
 
-1. **Circuit Direction (`circuit = "direction"`)** :
-   - Concerne les pannes d'équipements, sanitaires, infrastructures, sécurité, cantine et cas divers.
-   - Passe par le filtrage préalable puis entre en file d'approbation de la Direction (`en_attente` → `approuve` / `refuse`).
-   - Chaque approbation envoie un e-mail au Surveillant Général.
-2. **Circuit direct Surveillant Général (`circuit = "sg"`)** :
-   - Concerne les problèmes réglables rapidement : câble / connectique (`cable_hdmi`), télécommande (`telecommande`) et salle non nettoyée (`salle_non_nettoyee`).
-   - Après filtrage, le signalement passe directement au statut `transmis_sg` (*Transmis directement au surveillant général*) avec notification par e-mail au SG.
-   - La Direction peut consulter ces demandes et les délais associés en lecture seule dans `admin/direction.php`.
-   - **Escalade automatique** : si la description contient des mots-clés graves (`électrique`, `fissure`, `fuite importante`, `danger`, `incendie`, etc.), le filtrage promeut automatiquement le signalement vers le circuit Direction (`en_attente`).
-3. **Signalements sensibles (`harcelement`, `mauvais_comportements`)** :
-   - Visibles uniquement par la Direction (`confie_direction`), transmis par e-mail à la directrice du département de la Corniche, et verrouillés contre toute modification (applicatif + triggers MySQL).
+### Rôles (sans compte vacataire)
+Les vacataires interviennent physiquement sur le campus sans compte sur la plateforme :
+- **Administrateur (`admin`)** : crée les comptes du personnel et réinitialise les mots de passe.
+- **Directrice de la Corniche (`directrice_corniche`)** : reçoit et gère les signalements sensibles (*harcèlement*, *mauvais comportements*), peut les traiter ou les faire monter à la Direction IUA.
+- **Direction IUA (`direction`)** : approuve ou refuse les pannes nécessitant validation/financement et décide en dernier ressort (renvoi ou autre mesure) sur les cas graves montés par la Directrice.
+- **Surveillant général (`surveillant_general`)** : reçoit directement les petits signalements (*câble HDMI*, *télécommande*, *salle non nettoyée*) et les demandes approuvées par la Direction, puis met à jour l'avancement.
 
-## Installation & mise à jour (XAMPP / WAMP / Laragon)
+### Circuit à deux voies
+1. **Circuit Direction** : les pannes générales passent par le filtrage puis arrivent en file d'approbation (`en_attente` → `approuve` / `refuse`). Chaque approbation notifie le Surveillant général par e-mail.
+2. **Circuit direct Surveillant général** : les petits signalements passent directement au statut `transmis_sg` avec e-mail au Surveillant général. En cas de mots-clés graves dans la description (*électrique*, *fissure*, *fuite importante*, *danger*, *incendie*, etc.), le filtrage promeut automatiquement la demande vers la Direction (`en_attente`).
+3. **Circuit sensible** : les cas de *harcèlement* et *mauvais comportements* sont envoyés par e-mail à la Directrice de la Corniche (`confie_direction`), peuvent être escaladés (`monte_direction`) à la Direction IUA pour décision finale, et restent protégés contre toute modification des données étudiantes (triggers MySQL).
 
-1. **Nouvelle installation** : importer `database.sql` dans MySQL / phpMyAdmin.
-2. **Base déjà existante** : importer `migration.sql` dans MySQL / phpMyAdmin pour ajouter le statut `transmis_sg` et mettre à jour l'`ENUM` des 26 types sans perdre les données existantes.
-3. Vérifier les paramètres dans `includes/config.php` (`DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`, et adresses e-mail institutionnelles).
+### Statuts enregistrés dans la table `statuts`
+`rejete_filtre`, `en_attente`, `transmis_sg`, `confie_direction`, `monte_direction`, `approuve`, `refuse`, `bien_recu`, `en_cours`, `resolu`, `non_resolu`.
 
-## Comptes initiaux (mots de passe hachés en bcrypt)
+## Sécurité des comptes
 
-| Rôle | E-mail | Mot de passe | Accès |
-| --- | --- | --- | --- |
-| Administrateur | `admin@vigie-iua.ci` | `Admin@2026` | `admin/comptes.php` |
-| Direction | `direction@vigie-iua.ci` | `Direction@2026` | `admin/direction.php` |
-| Directrice de la Corniche | `directrice.corniche@iua-ci.org` | `Directrice@2026` | `admin/directrice.php` |
-| Surveillant général | `sg@vigie-iua.ci` | `Surveillant@2026` | `admin/surveillant.php` |
-| Vacataire 1 | `vacataire1@vigie-iua.ci` | `Vacataire@2026` | *Espace supprimé — utilisé pour l'affectation par le SG* |
-| Vacataire 2 | `vacataire2@vigie-iua.ci` | `Vacataire@2026` | *Espace supprimé — utilisé pour l'affectation par le SG* |
+- Aucun mot de passe ni identifiant sensible n'est conservé dans ce document.
+- **Action obligatoire après mise en ligne** : connectez-vous aux comptes initiaux sur l'application en ligne et modifiez immédiatement tous leurs mots de passe via `/admin/changer_mot_de_passe.php` ou depuis l'espace Administrateur (`/admin/comptes.php`).
+- Tout nouvel utilisateur créé (ou dont le mot de passe est réinitialisé) possède `doit_changer_mdp = 1` et est automatiquement redirigé vers `/admin/changer_mot_de_passe.php` lors de sa connexion avant d'accéder à son espace.
 
-## Déploiement sur Render (Docker + MySQL)
+## Installation, migration et déploiement sur Render
 
-1. Pousser le projet sur un dépôt GitHub/GitLab (`Dockerfile`, `.dockerignore`, `.gitignore` et `render.yaml` sont prêts).
-2. Disposer d'une base MySQL accessible depuis Render (ex. service MySQL externe gratuit avec `database.sql` importé, ou Private Service MySQL sur Render).
-3. Créer un **Blueprint** ou **Web Service (Docker)** sur Render relié au dépôt et renseigner `VIGIE_DB_HOST`, `VIGIE_DB_PORT`, `VIGIE_DB_NAME`, `VIGIE_DB_USER`, `VIGIE_DB_PASS` (et `VIGIE_DB_SSL=1` si la base MySQL cloud impose TLS).
+1. **Nouvelle base** : importer `database.sql` dans MySQL.
+2. **Base déjà en production** : exécuter `migration.sql` pour mettre à niveau les statuts, supprimer le rôle vacataire, ajouter `doit_changer_mdp`, `photo_data` (`MEDIUMBLOB`), `photo_mime` et `escalade_par` sans perdre les données existantes.
+3. **Variables d'environnement sur Render** (`Web Service Docker`) :
+   - `VIGIE_DB_HOST`, `VIGIE_DB_PORT`, `VIGIE_DB_NAME`, `VIGIE_DB_USER`, `VIGIE_DB_PASS`, `VIGIE_DB_SSL=1`
+   - `VIGIE_IP_SALT`
+   - `VIGIE_EMAIL_DIRECTRICE`, `VIGIE_EMAIL_DIRECTION`, `VIGIE_EMAIL_SG`, `VIGIE_EMAIL_FROM`
+
+## Éviter la mise en veille sur Render (UptimeRobot)
+
+Sur l'offre gratuite de Render, le conteneur s'endort après inactivité. Pour éviter le temps de démarrage :
+1. Créez un compte gratuit sur [UptimeRobot](https://uptimerobot.com/).
+2. Ajoutez un moniteur de type **HTTP(s)** pointant vers : `https://vigie-iua.onrender.com/ping.php`
+3. Réglez l'intervalle de vérification sur **5 minutes** (ou 10 minutes).
+4. La route `/ping.php` renvoie simplement `OK` (`200 OK`) sans solliciter la base MySQL.

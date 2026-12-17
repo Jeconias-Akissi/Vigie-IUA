@@ -2,6 +2,11 @@
 declare(strict_types=1);
 
 $pageTitle = $pageTitle ?? APP_NAME;
+$fullTitle = !empty($rawTitle) ? $pageTitle : ($pageTitle . ' — ' . APP_NAME);
+$metaDescription = $metaDescription ?? 'Vigie IUA permet aux étudiants du campus de la Corniche (IUA) de signaler pannes et incidents et de suivre leur traitement.';
+$canonicalPath = $canonicalPath ?? (strtok((string) ($_SERVER['REQUEST_URI'] ?? '/index.php'), '?') ?: '/index.php');
+$canonicalUrl = app_origin_url() . $canonicalPath;
+$includeStructuredData = !empty($includeStructuredData);
 $currentUser = Auth::user();
 $fullWidthLayout = !empty($fullWidthLayout);
 ?>
@@ -10,14 +15,47 @@ $fullWidthLayout = !empty($fullWidthLayout);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= e($pageTitle) ?> — <?= e(APP_NAME) ?></title>
+    <title><?= e($fullTitle) ?></title>
+    <meta name="description" content="<?= e($metaDescription) ?>">
+    <link rel="canonical" href="<?= e($canonicalUrl) ?>">
+    <meta property="og:site_name" content="Vigie IUA">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="<?= e($fullTitle) ?>">
+    <meta property="og:description" content="<?= e($metaDescription) ?>">
+    <meta property="og:url" content="<?= e($canonicalUrl) ?>">
+    <link rel="icon" type="image/png" href="<?= e(app_url('/img/logo-iua.png')) ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= e(app_url('/vendor/bootstrap/css/bootstrap.min.css')) ?>">
     <link rel="stylesheet" href="<?= e(app_url('/css/style.css')) ?>">
+    <?php if ($includeStructuredData): ?>
+        <script type="application/ld+json">
+        <?= json_encode([
+            '@context' => 'https://schema.org',
+            '@graph' => [
+                [
+                    '@type' => 'WebSite',
+                    'name' => 'Vigie IUA',
+                    'url' => app_absolute_url('/index.php'),
+                    'description' => $metaDescription,
+                ],
+                [
+                    '@type' => 'Organization',
+                    'name' => 'Vigie IUA',
+                    'url' => app_absolute_url('/index.php'),
+                    'logo' => app_absolute_url('/img/logo-iua.png'),
+                    'parentOrganization' => [
+                        '@type' => 'CollegeOrUniversity',
+                        'name' => "Institut Universitaire d'Abidjan",
+                    ],
+                ],
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>
+        </script>
+    <?php endif; ?>
 </head>
-<body class="d-flex flex-column min-vh-100">
+<body class="d-flex flex-column min-vh-100 bg-white">
 
 <div class="iua-utility-bar py-2">
     <div class="container d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -25,7 +63,7 @@ $fullWidthLayout = !empty($fullWidthLayout);
             <strong>Institut Universitaire d'Abidjan (IUA)</strong> — Campus de la Corniche
         </div>
         <div class="d-flex align-items-center gap-3">
-            <span>Service Vigie · Signalements &amp; Maintenance</span>
+            <span>Vigie IUA · Signalements &amp; Suivi</span>
         </div>
     </div>
 </div>
@@ -33,7 +71,7 @@ $fullWidthLayout = !empty($fullWidthLayout);
 <nav class="navbar navbar-expand-lg iua-navbar sticky-top shadow-sm">
     <div class="container">
         <a class="navbar-brand d-flex align-items-center gap-2 py-1" href="<?= e(app_url('/index.php')) ?>">
-            <span class="iua-crest">IUA</span>
+            <img src="<?= e(app_url('/img/logo-iua.png')) ?>" alt="Logo IUA" class="iua-logo-img">
             <span>
                 <span class="d-block iua-brand-title">Vigie IUA</span>
                 <span class="d-block iua-brand-sub">Campus de la Corniche</span>
@@ -47,6 +85,9 @@ $fullWidthLayout = !empty($fullWidthLayout);
                 <li class="nav-item">
                     <a class="nav-link" href="<?= e(app_url('/index.php')) ?>">Déposer un signalement</a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="<?= e(app_url('/suivi.php')) ?>">Suivre un signalement</a>
+                </li>
                 <?php if ($currentUser !== null): ?>
                     <li class="nav-item">
                         <a class="btn btn-iua-primary btn-sm px-3" href="<?= e(Auth::homeUrlForRole((string) $currentUser['role'])) ?>">
@@ -54,9 +95,12 @@ $fullWidthLayout = !empty($fullWidthLayout);
                         </a>
                     </li>
                     <li class="nav-item">
-                        <span class="badge rounded-pill text-bg-light border px-3 py-2 text-iua-navy">
+                        <span class="badge rounded-pill text-bg-light border px-3 py-2 text-iua-deep">
                             <?= e($currentUser['nom_complet']) ?>
                         </span>
+                    </li>
+                    <li class="nav-item">
+                        <a class="btn btn-outline-primary btn-sm" href="<?= e(app_url('/admin/changer_mot_de_passe.php')) ?>">Mot de passe</a>
                     </li>
                     <li class="nav-item">
                         <form method="post" action="<?= e(app_url('/admin/logout.php')) ?>" class="d-inline">
@@ -66,7 +110,7 @@ $fullWidthLayout = !empty($fullWidthLayout);
                     </li>
                 <?php else: ?>
                     <li class="nav-item">
-                        <a class="btn btn-iua-navy btn-sm px-3" href="<?= e(app_url('/admin/login.php')) ?>">
+                        <a class="btn btn-iua-primary btn-sm px-3" href="<?= e(app_url('/admin/login.php')) ?>">
                             Espace Administration
                         </a>
                     </li>

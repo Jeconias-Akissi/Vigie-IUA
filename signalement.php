@@ -10,30 +10,40 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 Csrf::requireValid();
 
+$localisation = trim(preg_replace('/\s+/u', ' ', (string) ($_POST['localisation'] ?? '')) ?? '');
 $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 $ipHash = hash('sha256', IP_HASH_SALT . $ip);
 
-try {
-    $result = SignalementService::createFromStudent(
-        $_POST,
-        $_FILES['photo'] ?? null,
-        $ipHash
-    );
-} catch (InvalidArgumentException $e) {
+if (mb_strlen($localisation, 'UTF-8') < 3) {
     $result = [
         'accepted' => false,
         'reference' => null,
         'circuit' => null,
-        'message' => $e->getMessage(),
+        'message' => 'La localisation (bâtiment et salle) est obligatoire.',
     ];
-} catch (Throwable $e) {
-    error_log('[Vigie IUA Signalement] ' . $e->getMessage());
-    $result = [
-        'accepted' => false,
-        'reference' => null,
-        'circuit' => null,
-        'message' => 'Une erreur technique est survenue lors de l\'enregistrement. Veuillez réessayer ultérieurement.',
-    ];
+} else {
+    try {
+        $result = SignalementService::createFromStudent(
+            $_POST,
+            $_FILES['photo'] ?? null,
+            $ipHash
+        );
+    } catch (InvalidArgumentException $e) {
+        $result = [
+            'accepted' => false,
+            'reference' => null,
+            'circuit' => null,
+            'message' => $e->getMessage(),
+        ];
+    } catch (Throwable $e) {
+        error_log('[Vigie IUA Signalement] ' . $e->getMessage());
+        $result = [
+            'accepted' => false,
+            'reference' => null,
+            'circuit' => null,
+            'message' => 'Une erreur technique est survenue lors de l\'enregistrement. Veuillez réessayer ultérieurement.',
+        ];
+    }
 }
 
 if (!$result['accepted']) {

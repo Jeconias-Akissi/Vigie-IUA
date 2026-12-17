@@ -3,7 +3,11 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 
-$pageTitle = 'Signaler un problème — Campus de la Corniche';
+$pageTitle = 'Vigie IUA — Signalement campus Corniche';
+$rawTitle = true;
+$metaDescription = 'Vigie IUA permet aux étudiants du campus de la Corniche (IUA) de signaler pannes et incidents et de suivre leur traitement.';
+$canonicalPath = '/index.php';
+$includeStructuredData = true;
 $fullWidthLayout = true;
 
 $formError = $_SESSION['form_error'] ?? null;
@@ -37,19 +41,16 @@ require_once __DIR__ . '/includes/header.php';
                 <h1 class="display-6 fw-semibold mb-3">
                     Vigie IUA — Signaler une panne ou dégradation sur le campus
                 </h1>
-                <p class="lead text-white-50 mb-4 iua-hero-lead">
-                    Plateforme ouverte à chaque étudiant, sans création de compte, pour améliorer la qualité de vie et la sécurité sur le campus de la Corniche.
+                <p class="lead mb-0 iua-hero-lead">
+                    Vigie IUA est la plateforme ouverte à chaque étudiant du campus de la Corniche, sans création de compte, pour signaler rapidement tout incident matériel, sanitaire ou comportemental.
                 </p>
-                <div class="d-flex flex-wrap gap-2">
-                    <span class="iua-feature-chip">Dépôt libre sans compte</span>
-                    <span class="iua-feature-chip">Contrôle préalable de sérieux</span>
-                    <span class="iua-feature-chip">Routage intelligent à deux voies</span>
-                    <span class="iua-feature-chip">Confidentialité renforcée pour les cas sensibles</span>
-                </div>
             </div>
-            <div class="col-lg-4 text-lg-end">
-                <a href="#formulaire-signalement" class="btn btn-iua-primary btn-lg px-4 py-3 shadow">
+            <div class="col-lg-4 d-flex flex-column flex-sm-row flex-lg-column gap-2 align-items-lg-end">
+                <a href="#formulaire-signalement" class="btn btn-light text-iua-deep fw-semibold btn-lg px-4 shadow-sm">
                     Déposer un signalement
+                </a>
+                <a href="<?= e(app_url('/suivi.php')) ?>" class="btn btn-outline-light px-4">
+                    Suivre un signalement
                 </a>
             </div>
         </div>
@@ -67,11 +68,11 @@ require_once __DIR__ . '/includes/header.php';
 
             <div class="iua-card">
                 <div class="iua-card-header">
-                    <h2 class="h5 fw-semibold text-iua-navy mb-1">Formulaire de signalement étudiant</h2>
-                    <p class="small text-muted mb-0">Renseignez le type de problème constaté, une description précise et, si besoin, une photo.</p>
+                    <h2 class="h5 fw-semibold text-iua-deep mb-1">Formulaire de signalement étudiant</h2>
+                    <p class="small text-muted mb-0">Renseignez le type de problème, la localisation précise, une description et éventuellement une photo.</p>
                 </div>
                 <div class="p-4">
-                    <form action="<?= e(app_url('/signalement.php')) ?>" method="post" enctype="multipart/form-data" novalidate>
+                    <form id="reportForm" action="<?= e(app_url('/signalement.php')) ?>" method="post" enctype="multipart/form-data">
                         <?= Csrf::input() ?>
                         <input type="hidden" name="form_loaded_at" value="<?= time() ?>">
                         <input type="hidden" name="MAX_FILE_SIZE" value="<?= MAX_PHOTO_SIZE_BYTES ?>">
@@ -82,7 +83,7 @@ require_once __DIR__ . '/includes/header.php';
                         </div>
 
                         <div class="mb-3">
-                            <label for="type_probleme" class="form-label fw-semibold text-iua-navy">
+                            <label for="type_probleme" class="form-label fw-semibold text-iua-deep">
                                 Type de problème <span class="text-danger">*</span>
                             </label>
                             <select class="form-select" id="type_probleme" name="type_probleme" required>
@@ -92,7 +93,7 @@ require_once __DIR__ . '/includes/header.php';
                                         <optgroup label="<?= e($group['label']) ?>">
                                             <?php foreach ($group['items'] as $code => $meta): ?>
                                                 <option value="<?= e($code) ?>" <?= $selectedType === $code ? 'selected' : '' ?>>
-                                                    <?= e($meta['label']) ?><?= !empty($meta['sensible']) ? ' (Confidentiel — Direction uniquement)' : '' ?>
+                                                    <?= e($meta['label']) ?><?= !empty($meta['sensible']) ? ' (Confidentiel)' : '' ?>
                                                 </option>
                                             <?php endforeach; ?>
                                         </optgroup>
@@ -103,27 +104,30 @@ require_once __DIR__ . '/includes/header.php';
 
                         <div id="sensitiveNotice" class="alert alert-warning border-0 d-none" role="alert">
                             <strong>Signalement sensible et confidentiel :</strong>
-                            Les signalements de <em>harcèlement</em> et de <em>mauvais comportements</em> ne sont visibles que par la direction,
-                            sont envoyés par e-mail à la directrice du département de la Corniche, et ne peuvent plus être modifiés après envoi.
+                            Les signalements de <em>harcèlement</em> et de <em>mauvais comportements</em> sont transmis par e-mail à la directrice du département de la Corniche et restent strictement confidentiels.
                         </div>
 
                         <div class="mb-3">
-                            <label for="localisation" class="form-label fw-semibold text-iua-navy">
-                                Localisation sur le campus <span class="text-muted fw-normal">(facultatif)</span>
+                            <label for="localisation" class="form-label fw-semibold text-iua-deep">
+                                Localisation (bâtiment et salle) <span class="text-danger">*</span>
                             </label>
                             <input
                                 type="text"
                                 class="form-control"
                                 id="localisation"
                                 name="localisation"
+                                required
+                                minlength="3"
                                 maxlength="120"
-                                placeholder="Ex. : Bâtiment B, Salle 204, Toilettes RDC..."
+                                placeholder="Ex. : Bâtiment B, Salle 204"
                                 value="<?= e($oldLocalisation) ?>"
                             >
+                            <div class="form-text">Indiquez obligatoirement le bâtiment et la salle ou la zone concernée.</div>
+                            <div id="localisationClientError" class="text-danger small mt-1 d-none"></div>
                         </div>
 
                         <div class="mb-3">
-                            <label for="description" class="form-label fw-semibold text-iua-navy">
+                            <label for="description" class="form-label fw-semibold text-iua-deep">
                                 Description détaillée <span class="text-danger">*</span>
                             </label>
                             <textarea
@@ -136,13 +140,13 @@ require_once __DIR__ . '/includes/header.php';
                                 placeholder="Décrivez précisément la panne, la dégradation ou la situation constatée..."
                             ><?= e($oldDescription) ?></textarea>
                             <div class="form-text">
-                                Minimum 15 caractères. Un contrôle vérifie les signalements avant leur transmission.
+                                Minimum 15 caractères pour décrire clairement la situation.
                             </div>
                         </div>
 
                         <div class="row g-3 mb-4">
                             <div class="col-md-6">
-                                <label for="photo" class="form-label fw-semibold text-iua-navy">
+                                <label for="photo" class="form-label fw-semibold text-iua-deep">
                                     Photo <span class="text-muted fw-normal">(facultative, max <?= e(MAX_PHOTO_SIZE_LABEL) ?>)</span>
                                 </label>
                                 <input
@@ -157,7 +161,7 @@ require_once __DIR__ . '/includes/header.php';
                             </div>
 
                             <div class="col-md-6">
-                                <label for="contact_etudiant" class="form-label fw-semibold text-iua-navy">
+                                <label for="contact_etudiant" class="form-label fw-semibold text-iua-deep">
                                     Contact <span class="text-muted fw-normal">(facultatif)</span>
                                 </label>
                                 <input
@@ -185,43 +189,41 @@ require_once __DIR__ . '/includes/header.php';
 
         <div class="col-lg-4 d-grid gap-3">
             <div class="iua-card p-4">
-                <h3 class="h6 fw-semibold text-iua-navy mb-3">Parcours d'un signalement</h3>
+                <h3 class="h6 fw-semibold text-iua-deep mb-3">Parcours d'un signalement</h3>
                 <div class="d-grid gap-3 small">
                     <div class="d-flex gap-2 align-items-start">
                         <span class="iua-step-num">1</span>
                         <div>
-                            <strong class="d-block text-iua-navy">Dépôt sans compte</strong>
-                            L'étudiant sélectionne le problème, décrit la situation et joint éventuellement une photo.
+                            <strong class="d-block text-iua-deep">Je signale</strong>
+                            Décrivez le problème rencontré en précisant le bâtiment et la salle, sans créer de compte.
                         </div>
                     </div>
                     <div class="d-flex gap-2 align-items-start">
                         <span class="iua-step-num">2</span>
                         <div>
-                            <strong class="d-block text-iua-navy">Filtrage &amp; routage à deux voies</strong>
-                            Les demandes non sérieuses sont bloquées. Les problèmes courants (câble HDMI, télécommande, salle non nettoyée) partent directement au surveillant général, sauf urgence critique promue à la direction.
+                            <strong class="d-block text-iua-deep">Mon signalement est traité</strong>
+                            L'administration du campus examine votre demande et coordonne l'intervention nécessaire.
                         </div>
                     </div>
                     <div class="d-flex gap-2 align-items-start">
                         <span class="iua-step-num">3</span>
                         <div>
-                            <strong class="d-block text-iua-navy">Validation Direction</strong>
-                            La direction approuve les signalements nécessitant son accord et notifie le surveillant général.
+                            <strong class="d-block text-iua-deep">Je suis informé</strong>
+                            Utilisez votre numéro de suivi sur la page dédiée pour suivre l'avancement jusqu'à la résolution.
                         </div>
                     </div>
-                    <div class="d-flex gap-2 align-items-start">
-                        <span class="iua-step-num">4</span>
-                        <div>
-                            <strong class="d-block text-iua-navy">Intervention &amp; suivi</strong>
-                            Le surveillant général confie la tâche à un vacataire et suit l'avancement jusqu'à résolution.
-                        </div>
-                    </div>
+                </div>
+                <div class="mt-3 pt-3 border-top">
+                    <a href="<?= e(app_url('/suivi.php')) ?>" class="btn btn-outline-primary btn-sm w-100">
+                        Consulter un numéro de suivi
+                    </a>
                 </div>
             </div>
 
             <div class="iua-card p-4 vigie-card-sensitive-accent">
-                <h3 class="h6 fw-semibold text-iua-navy mb-2">Protection des cas sensibles</h3>
+                <h3 class="h6 fw-semibold text-iua-deep mb-2">Protection des cas sensibles</h3>
                 <p class="small mb-0">
-                    Les signalements de <strong>harcèlement</strong> et de <strong>mauvais comportements</strong> sont transmis par e-mail à la directrice du département de la Corniche, visibles uniquement par la direction et verrouillés contre toute modification.
+                    Les signalements de <strong>harcèlement</strong> et de <strong>mauvais comportements</strong> sont transmis directement par e-mail à la directrice du département de la Corniche et restent strictement confidentiels.
                 </p>
             </div>
         </div>

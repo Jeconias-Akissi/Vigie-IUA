@@ -45,6 +45,29 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const reportForm = document.getElementById('reportForm');
+    const locInput = document.getElementById('localisation');
+    const locError = document.getElementById('localisationClientError');
+
+    if (reportForm && locInput && locError) {
+        locInput.addEventListener('input', () => {
+            if (locInput.value.trim().length >= 3) {
+                locError.classList.add('d-none');
+                locError.textContent = '';
+            }
+        });
+
+        reportForm.addEventListener('submit', (event) => {
+            const locVal = locInput.value.trim();
+            if (locVal.length < 3) {
+                event.preventDefault();
+                locError.textContent = 'Veuillez indiquer le bâtiment et la salle (au moins 3 caractères).';
+                locError.classList.remove('d-none');
+                locInput.focus();
+            }
+        });
+    }
+
     document.querySelectorAll('.progress-bar[data-pct]').forEach((bar) => {
         const pct = parseInt(bar.getAttribute('data-pct') || '0', 10);
         if (!Number.isNaN(pct)) {

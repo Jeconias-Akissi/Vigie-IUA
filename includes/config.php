@@ -13,6 +13,7 @@ define('DB_SSL', in_array(strtolower((string) (getenv('VIGIE_DB_SSL') ?: '0')), 
 
 define('EMAIL_DIRECTRICE_CORNICHE', getenv('VIGIE_EMAIL_DIRECTRICE') ?: 'directrice.corniche@iua-ci.org');
 define('EMAIL_SURVEILLANT_GENERAL', getenv('VIGIE_EMAIL_SG') ?: 'surveillant.general@iua-ci.org');
+define('EMAIL_DIRECTION_IUA', getenv('VIGIE_EMAIL_DIRECTION') ?: 'direction@vigie-iua.ci');
 define('EMAIL_EXPEDITEUR', getenv('VIGIE_EMAIL_FROM') ?: 'ne-pas-repondre@vigie-iua.ci');
 define('EMAIL_EXPEDITEUR_NOM', 'Vigie IUA - Campus de la Corniche');
 
@@ -200,10 +201,16 @@ const SENSITIVE_TYPES = ['harcelement', 'mauvais_comportements'];
 
 const ROLE_LABELS = [
     'admin' => 'Administrateur',
-    'direction' => 'Direction',
+    'direction' => 'Direction IUA',
     'directrice_corniche' => 'Directrice de la Corniche',
     'surveillant_general' => 'Surveillant général',
-    'vacataire' => 'Vacataire',
+];
+
+const SENSITIVE_MEASURES = [
+    'renvoi' => 'Renvoi définitif',
+    'conseil_discipline' => 'Traduction en conseil de discipline',
+    'avertissement' => 'Avertissement / Blâme officiel',
+    'autre_mesure' => 'Autre mesure administrative',
 ];
 
 function app_base_url(): string
@@ -244,6 +251,18 @@ function app_base_url(): string
     return $base;
 }
 
+function app_origin_url(): string
+{
+    $forwardedProto = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
+    $isHttps = $forwardedProto === 'https' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    $scheme = $isHttps ? 'https' : 'http';
+    $host = preg_replace('/[^a-zA-Z0-9.\-:]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'vigie-iua.onrender.com'));
+    if ($host === '') {
+        $host = 'vigie-iua.onrender.com';
+    }
+    return $scheme . '://' . $host;
+}
+
 function app_url(string $path = ''): string
 {
     $clean = '/' . ltrim($path, '/');
@@ -252,6 +271,11 @@ function app_url(string $path = ''): string
     }
     $base = app_base_url();
     return ($base === '' && $clean === '/') ? '/' : $base . $clean;
+}
+
+function app_absolute_url(string $path = ''): string
+{
+    return app_origin_url() . app_url($path);
 }
 
 function e(?string $value): string

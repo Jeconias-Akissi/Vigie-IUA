@@ -18,7 +18,15 @@ RUN printf '%s\n' \
     'ServerTokens Prod' \
     'ServerSignature Off' \
     > /etc/apache2/conf-available/vigie-security.conf \
-    && a2enconf vigie-security
+    && a2enconf vigie-security \
+    && printf '%s\n' \
+    'expose_php = Off' \
+    'display_errors = Off' \
+    'display_startup_errors = Off' \
+    'log_errors = On' \
+    'upload_max_filesize = 4M' \
+    'post_max_size = 8M' \
+    > /usr/local/etc/php/conf.d/vigie.ini
 
 WORKDIR /var/www/html
 COPY . /var/www/html

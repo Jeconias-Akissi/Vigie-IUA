@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Rôle sélectionné invalide.');
             }
             if (mb_strlen($password) < 8) {
-                throw new InvalidArgumentException('Le mot de passe doit contenir au moins 8 caractères.');
+                throw new InvalidArgumentException('Le mot de passe initial doit contenir au moins 8 caractères.');
             }
 
             $exists = $pdo->prepare('SELECT id FROM utilisateurs WHERE email = :email LIMIT 1');
@@ -39,8 +39,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $ins = $pdo->prepare(
-                'INSERT INTO utilisateurs (nom_complet, email, mot_de_passe_hash, role, telephone, actif, cree_par)
-                 VALUES (:nom, :email, :hash, :role, :tel, 1, :cree_par)'
+                'INSERT INTO utilisateurs (nom_complet, email, mot_de_passe_hash, role, telephone, actif, doit_changer_mdp, cree_par)
+                 VALUES (:nom, :email, :hash, :role, :tel, 1, 1, :cree_par)'
             );
             $ins->execute([
                 ':nom' => $nom,
@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':cree_par' => (int) $user['id'],
             ]);
 
-            $_SESSION['adm_success'] = 'Le compte de ' . $nom . ' (' . ROLE_LABELS[$role] . ') a été créé.';
+            $_SESSION['adm_success'] = 'Le compte de ' . $nom . ' (' . ROLE_LABELS[$role] . ') a été créé. Un changement de mot de passe sera exigé à sa première connexion.';
         } elseif ($action === 'toggle_actif') {
             $targetId = (int) ($_POST['user_id'] ?? 0);
             if ($targetId === (int) $user['id']) {
@@ -66,12 +66,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (mb_strlen($newPassword) < 8) {
                 throw new InvalidArgumentException('Le nouveau mot de passe doit contenir au moins 8 caractères.');
             }
-            $upd = $pdo->prepare('UPDATE utilisateurs SET mot_de_passe_hash = :hash WHERE id = :id');
+            $upd = $pdo->prepare('UPDATE utilisateurs SET mot_de_passe_hash = :hash, doit_changer_mdp = 1 WHERE id = :id');
             $upd->execute([
                 ':hash' => password_hash($newPassword, PASSWORD_DEFAULT),
                 ':id' => $targetId,
             ]);
-            $_SESSION['adm_success'] = 'Le mot de passe a été mis à jour.';
+            $_SESSION['adm_success'] = 'Mot de passe réinitialisé. L\'utilisateur devra le changer à sa prochaine connexion.';
         }
     } catch (PDOException $e) {
         error_log('[Vigie IUA Comptes] ' . $e->getMessage());
@@ -88,18 +88,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $users = $pdo->query(
-    'SELECT u.id, u.nom_complet, u.email, u.role, u.telephone, u.actif, u.created_at
+    'SELECT u.id, u.nom_complet, u.email, u.role, u.telephone, u.actif, u.doit_changer_mdp, u.created_at
      FROM utilisateurs u
-     ORDER BY FIELD(u.role, \'admin\', \'direction\', \'directrice_corniche\', \'surveillant_general\', \'vacataire\'), u.nom_complet ASC'
+     ORDER BY FIELD(u.role, \'admin\', \'direction\', \'directrice_corniche\', \'surveillant_general\'), u.nom_complet ASC'
 )->fetchAll();
 
 $pageTitle = 'Gestion des comptes';
 require_once dirname(__DIR__) . '/includes/header.php';
 ?>
 <div class="mb-4">
-    <h1 class="h3 fw-semibold text-iua-navy mb-1">Administration — Gestion des comptes</h1>
+    <h1 class="h3 fw-semibold text-iua-deep mb-1">Administration — Gestion des comptes</h1>
     <p class="text-muted mb-0">
-        Création des comptes de la direction, de la directrice de la Corniche, du surveillant général et des vacataires (aucune inscription libre).
+        Création des comptes de la direction, de la directrice de la Corniche et du surveillant général (aucune inscription libre).
     </p>
 </div>
 
@@ -114,7 +114,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
     <div class="col-lg-4">
         <div class="iua-card">
             <div class="iua-card-header">
-                <h2 class="h6 fw-semibold text-iua-navy mb-0">Créer un nouveau compte</h2>
+                <h2 class="h6 fw-semibold text-iua-deep mb-0">Créer un nouveau compte</h2>
             </div>
             <div class="p-4">
                 <form method="post" action="<?= e(app_url('/admin/comptes.php')) ?>">
@@ -134,10 +134,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <div class="mb-3">
                         <label for="role" class="form-label fw-semibold">Rôle</label>
                         <select class="form-select" id="role" name="role" required>
-                            <option value="direction">Direction</option>
+                            <option value="direction">Direction IUA</option>
                             <option value="directrice_corniche">Directrice de la Corniche</option>
-                            <option value="surveillant_general">Surveillant général</option>
-                            <option value="vacataire" selected>Vacataire</option>
+                            <option value="surveillant_general" selected>Surveillant général</option>
                             <option value="admin">Administrateur</option>
                         </select>
                     </div>
@@ -150,7 +149,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <div class="mb-3">
                         <label for="mot_de_passe" class="form-label fw-semibold">Mot de passe initial</label>
                         <input type="password" class="form-control" id="mot_de_passe" name="mot_de_passe" minlength="8" required>
-                        <div class="form-text">Minimum 8 caractères (stocké haché avec bcrypt).</div>
+                        <div class="form-text">Minimum 8 caractères. Un changement sera exigé dès la première connexion.</div>
                     </div>
 
                     <div class="d-grid">
@@ -164,7 +163,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
     <div class="col-lg-8">
         <div class="iua-card overflow-hidden">
             <div class="iua-card-header d-flex justify-content-between align-items-center">
-                <h2 class="h6 fw-semibold text-iua-navy mb-0">Comptes enregistrés</h2>
+                <h2 class="h6 fw-semibold text-iua-deep mb-0">Comptes enregistrés</h2>
                 <span class="badge text-bg-primary"><?= count($users) ?></span>
             </div>
             <div class="p-0">
@@ -172,7 +171,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light">
                             <tr>
-                                <th>Nom & E-mail</th>
+                                <th>Nom &amp; E-mail</th>
                                 <th>Rôle</th>
                                 <th>Statut</th>
                                 <th>Actions</th>
@@ -196,6 +195,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
                                             <span class="badge text-bg-success">Actif</span>
                                         <?php else: ?>
                                             <span class="badge text-bg-danger">Désactivé</span>
+                                        <?php endif; ?>
+                                        <?php if ((int) ($u['doit_changer_mdp'] ?? 0) === 1): ?>
+                                            <div class="mt-1">
+                                                <span class="badge text-bg-warning">Mdp à changer</span>
+                                            </div>
                                         <?php endif; ?>
                                     </td>
                                     <td>

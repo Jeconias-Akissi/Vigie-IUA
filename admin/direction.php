@@ -14,14 +14,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     Csrf::requireValid();
 
     $signalementId = (int) ($_POST['signalement_id'] ?? 0);
-    $decision = (string) ($_POST['decision'] ?? '');
-    $motif = (string) ($_POST['motif_decision'] ?? '');
+    $actionType = (string) ($_POST['action_type'] ?? 'standard');
 
     try {
-        SignalementService::decideByDirection($signalementId, $decision, $user, $motif);
-        $_SESSION['dir_success'] = $decision === 'approuve'
-            ? 'Le signalement a été approuvé et un e-mail a été envoyé au surveillant général.'
-            : 'Le signalement a bien été refusé.';
+        if ($actionType === 'decision_sensible') {
+            $mesure = (string) ($_POST['mesure'] ?? '');
+            $motif = (string) ($_POST['motif_decision'] ?? '');
+            SignalementService::decideSensitiveByDirection($signalementId, $mesure, $user, $motif);
+            $_SESSION['dir_success'] = 'La décision finale sur le cas grave a été enregistrée.';
+        } else {
+            $decision = (string) ($_POST['decision'] ?? '');
+            $motif = (string) ($_POST['motif_decision'] ?? '');
+            SignalementService::decideByDirection($signalementId, $decision, $user, $motif);
+            $_SESSION['dir_success'] = $decision === 'approuve'
+                ? 'Le signalement a été approuvé et transmis au surveillant général.'
+                : 'Le signalement a bien été refusé.';
+        }
     } catch (PDOException $e) {
         error_log('[Vigie IUA Direction] ' . $e->getMessage());
         $_SESSION['dir_error'] = 'Impossible d\'enregistrer cette décision pour le moment.';
@@ -40,48 +48,52 @@ $stats = SignalementService::getDirectionStats();
 $summary = $stats['summary'];
 
 $pendingReports = $pdo->query(
-    "SELECT s.*, st.libelle AS statut_libelle, st.couleur AS statut_couleur
+    "SELECT s.id, s.reference, s.type_probleme, s.localisation, s.description, s.photo_path, s.photo_mime,
+            s.contact_etudiant, s.score_filtrage, s.motif_filtrage, s.created_at,
+            st.libelle AS statut_libelle, st.couleur AS statut_couleur
      FROM signalements s
      INNER JOIN statuts st ON st.id = s.statut_id
      WHERE st.code = 'en_attente' AND s.est_sensible = 0
      ORDER BY s.created_at DESC"
 )->fetchAll();
 
-$routedSgReports = $pdo->query(
-    "SELECT s.reference, s.type_probleme, s.localisation, s.description, s.created_at, s.assigne_le, s.resolu_le,
+$escalatedSensitive = $pdo->query(
+    "SELECT s.id, s.reference, s.type_probleme, s.localisation, s.description, s.photo_path, s.photo_mime,
+            s.contact_etudiant, s.note_intervention, s.motif_decision, s.created_at, s.escalade_le,
             st.code AS statut_code, st.libelle AS statut_libelle, st.couleur AS statut_couleur,
-            uv.nom_complet AS vacataire_nom,
+            ue.nom_complet AS escaladeur_nom, ud.nom_complet AS valideur_nom
+     FROM signalements s
+     INNER JOIN statuts st ON st.id = s.statut_id
+     LEFT JOIN utilisateurs ue ON ue.id = s.escalade_par
+     LEFT JOIN utilisateurs ud ON ud.id = s.valide_par
+     WHERE s.est_sensible = 1
+     ORDER BY FIELD(st.code, 'monte_direction', 'confie_direction', 'resolu'), s.created_at DESC"
+)->fetchAll();
+
+$routedSgReports = $pdo->query(
+    "SELECT s.reference, s.type_probleme, s.localisation, s.created_at, s.resolu_le,
+            st.libelle AS statut_libelle, st.couleur AS statut_couleur,
             TIMESTAMPDIFF(HOUR, s.created_at, COALESCE(s.resolu_le, NOW())) AS heures_ecoulees
      FROM signalements s
      INNER JOIN statuts st ON st.id = s.statut_id
-     LEFT JOIN utilisateurs uv ON uv.id = s.vacataire_id
      WHERE s.est_sensible = 0
        AND s.valide_par IS NULL
-       AND st.code IN ('transmis_sg', 'assigne', 'en_cours', 'resolu')
+       AND st.code IN ('transmis_sg', 'bien_recu', 'en_cours', 'resolu', 'non_resolu')
      ORDER BY s.created_at DESC
-     LIMIT 30"
-)->fetchAll();
-
-$sensitiveReports = $pdo->query(
-    "SELECT s.*, st.libelle AS statut_libelle
-     FROM signalements s
-     INNER JOIN statuts st ON st.id = s.statut_id
-     WHERE s.est_sensible = 1
-     ORDER BY s.created_at DESC"
+     LIMIT 10"
 )->fetchAll();
 
 $recentHistory = $pdo->query(
-    "SELECT s.reference, s.type_probleme, s.localisation, s.valide_le, s.created_at,
+    "SELECT s.reference, s.type_probleme, s.localisation, s.est_sensible, h.commentaire, h.created_at,
             st.libelle AS statut_libelle, st.couleur AS statut_couleur,
-            u.nom_complet AS valideur_nom
-     FROM signalements s
-     INNER JOIN statuts st ON st.id = s.statut_id
-     LEFT JOIN utilisateurs u ON u.id = s.valide_par
-     WHERE s.est_sensible = 0
-       AND s.valide_par IS NOT NULL
-       AND st.code IN ('approuve', 'refuse', 'assigne', 'en_cours', 'resolu')
-     ORDER BY s.created_at DESC
-     LIMIT 15"
+            u.nom_complet AS acteur_nom
+     FROM historique_statuts h
+     INNER JOIN signalements s ON s.id = h.signalement_id
+     INNER JOIN statuts st ON st.id = h.nouveau_statut_id
+     INNER JOIN utilisateurs u ON u.id = h.utilisateur_id
+     WHERE st.code IN ('approuve', 'refuse', 'monte_direction', 'bien_recu', 'en_cours', 'resolu', 'non_resolu')
+     ORDER BY h.created_at DESC
+     LIMIT 20"
 )->fetchAll();
 
 $pageTitle = 'Espace Direction';
@@ -89,8 +101,8 @@ require_once dirname(__DIR__) . '/includes/header.php';
 ?>
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
     <div>
-        <h1 class="h3 fw-semibold text-iua-navy mb-1">Espace Direction — Campus de la Corniche</h1>
-        <p class="text-muted mb-0">Approbation des signalements du circuit direction, suivi des signalements routés au SG, statistiques et cas sensibles.</p>
+        <h1 class="h3 fw-semibold text-iua-deep mb-1">Espace Direction IUA — Campus de la Corniche</h1>
+        <p class="text-muted mb-0">Approbation des pannes, décision finale sur les cas graves montés par la Directrice et suivi général.</p>
     </div>
 </div>
 
@@ -101,108 +113,29 @@ require_once dirname(__DIR__) . '/includes/header.php';
     <div class="alert alert-danger shadow-sm"><?= e((string) $flashError) ?></div>
 <?php endif; ?>
 
-<div class="row g-3 mb-4">
-    <div class="col-6 col-md-4 col-xl-2">
-        <div class="iua-stat-card h-100 p-3">
-            <div class="text-muted small text-uppercase fw-semibold">Sérieux reçus</div>
-            <div class="fs-2 fw-bold text-iua-navy"><?= $summary['total_serieux'] ?></div>
-            <div class="small text-muted">Bloqués filtre : <?= $summary['bloques_filtre'] ?></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-4 col-xl-2">
-        <div class="iua-stat-card iua-stat-amber h-100 p-3">
-            <div class="text-muted small text-uppercase fw-semibold">En attente</div>
-            <div class="fs-2 fw-bold text-warning"><?= $summary['en_attente'] ?></div>
-            <div class="small text-muted">À approuver</div>
-        </div>
-    </div>
-    <div class="col-6 col-md-4 col-xl-2">
-        <div class="iua-stat-card iua-stat-blue h-100 p-3">
-            <div class="text-muted small text-uppercase fw-semibold">Routés au SG</div>
-            <div class="fs-2 fw-bold text-info"><?= $summary['total_circuit_sg'] ?></div>
-            <div class="small text-muted">En attente SG : <?= $summary['transmis_sg'] ?></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-4 col-xl-2">
-        <div class="iua-stat-card iua-stat-navy h-100 p-3">
-            <div class="text-muted small text-uppercase fw-semibold">Approuvés dir.</div>
-            <div class="fs-2 fw-bold text-iua-blue"><?= $summary['approuves'] ?></div>
-            <div class="small text-muted">Refusés : <?= $summary['refuses'] ?></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-4 col-xl-2">
-        <div class="iua-stat-card iua-stat-success h-100 p-3">
-            <div class="text-muted small text-uppercase fw-semibold">Résolus</div>
-            <div class="fs-2 fw-bold text-success"><?= $summary['resolus'] ?></div>
-            <div class="small text-muted">
-                <?= $summary['delai_moyen_heures'] !== null ? 'Délai moy. : ' . $summary['delai_moyen_heures'] . ' h' : 'Aucun délai calculé' ?>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-md-4 col-xl-2">
-        <div class="iua-stat-card iua-stat-purple h-100 p-3">
-            <div class="text-muted small text-uppercase fw-semibold">Sensibles</div>
-            <div class="fs-2 fw-bold text-dark"><?= $summary['sensibles'] ?></div>
-            <div class="small text-muted">Direction uniquement</div>
-        </div>
-    </div>
-</div>
-
-<div class="iua-card mb-4">
-    <div class="iua-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <h2 class="h6 fw-semibold text-iua-navy mb-0">Répartition par type de problème (tous circuits, hors spams bloqués)</h2>
-        <?php if ($summary['delai_moyen_sg_heures'] !== null): ?>
-            <span class="badge text-bg-info">Délai moyen circuit SG : <?= e((string) $summary['delai_moyen_sg_heures']) ?> h</span>
-        <?php endif; ?>
-    </div>
-    <div class="p-4">
-        <?php if (empty($stats['by_type'])): ?>
-            <p class="text-muted mb-0">Aucune donnée statistique disponible pour le moment.</p>
-        <?php else: ?>
-            <?php $maxTotal = max(1, (int) ($stats['by_type'][0]['total'] ?? 1)); ?>
-            <?php foreach ($stats['by_type'] as $item): ?>
-                <?php
-                $typeKey = (string) $item['type_probleme'];
-                $label = PROBLEM_TYPES[$typeKey]['label'] ?? $typeKey;
-                $count = (int) $item['total'];
-                $pct = (int) round(($count / $maxTotal) * 100);
-                ?>
-                <div class="mb-2">
-                    <div class="d-flex justify-content-between small fw-semibold mb-1">
-                        <span><?= e($label) ?></span>
-                        <span><?= $count ?></span>
-                    </div>
-                    <div class="progress vigie-progress">
-                        <div class="progress-bar bg-primary" data-pct="<?= $pct ?>"></div>
-                    </div>
-                </div>
-            <?php endforeach; ?>
-        <?php endif; ?>
-    </div>
-</div>
-
 <div class="iua-card mb-4">
     <div class="iua-card-header d-flex justify-content-between align-items-center">
-        <h2 class="h5 fw-semibold text-iua-navy mb-0">Signalements en attente d'approbation</h2>
+        <h2 class="h5 fw-semibold text-iua-deep mb-0">Signalements en attente d'approbation</h2>
         <span class="badge text-bg-warning"><?= count($pendingReports) ?></span>
     </div>
     <div class="p-4">
         <?php if (empty($pendingReports)): ?>
-            <p class="text-muted mb-0">Aucun signalement du circuit direction en attente d'approbation pour le moment.</p>
+            <p class="text-muted mb-0">Aucun signalement en attente d'approbation pour le moment.</p>
         <?php else: ?>
             <?php foreach ($pendingReports as $rep): ?>
-                <?php $typeLabel = PROBLEM_TYPES[$rep['type_probleme']]['label'] ?? $rep['type_probleme']; ?>
+                <?php
+                $typeLabel = PROBLEM_TYPES[$rep['type_probleme']]['label'] ?? $rep['type_probleme'];
+                $hasPhoto = !empty($rep['photo_mime']) || !empty($rep['photo_path']);
+                ?>
                 <div class="vigie-report-box p-3 mb-3">
                     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
                         <div>
                             <span class="badge text-bg-primary me-1"><?= e($rep['reference']) ?></span>
                             <strong><?= e($typeLabel) ?></strong>
-                            <?php if (!empty($rep['localisation'])): ?>
-                                <span class="text-muted">— <?= e($rep['localisation']) ?></span>
-                            <?php endif; ?>
+                            <span class="text-muted">— <?= e($rep['localisation']) ?></span>
                         </div>
                         <div class="small text-muted">
-                            Reçu le <?= e($rep['created_at']) ?> · Score filtrage : <strong><?= (int) $rep['score_filtrage'] ?>/100</strong>
+                            Reçu le <?= e($rep['created_at']) ?>
                         </div>
                     </div>
 
@@ -220,11 +153,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         </p>
                     <?php endif; ?>
 
-                    <?php if (!empty($rep['photo_path'])): ?>
+                    <?php if ($hasPhoto): ?>
                         <div class="mb-3">
-                            <a href="<?= e(app_url('/admin/media.php?file=' . urlencode((string) $rep['photo_path']))) ?>" target="_blank">
+                            <a href="<?= e(app_url('/admin/media.php?id=' . (int) $rep['id'])) ?>" target="_blank">
                                 <img
-                                    src="<?= e(app_url('/admin/media.php?file=' . urlencode((string) $rep['photo_path']))) ?>"
+                                    src="<?= e(app_url('/admin/media.php?id=' . (int) $rep['id'])) ?>"
                                     alt="Photo du signalement <?= e($rep['reference']) ?>"
                                     class="vigie-photo-thumb"
                                 >
@@ -234,8 +167,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
 
                     <form method="post" action="<?= e(app_url('/admin/direction.php')) ?>" class="row g-2 align-items-center pt-2 border-top">
                         <?= Csrf::input() ?>
+                        <input type="hidden" name="action_type" value="standard">
                         <input type="hidden" name="signalement_id" value="<?= (int) $rep['id'] ?>">
-                        <div class="col-md-6">
+                        <div class="col-md-7">
                             <input
                                 type="text"
                                 class="form-control form-control-sm"
@@ -243,11 +177,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
                                 placeholder="Commentaire ou instruction (facultatif)"
                             >
                         </div>
-                        <div class="col-md-6 d-flex gap-2 justify-content-md-end">
-                            <button type="submit" name="decision" value="approuve" class="btn btn-success btn-sm">
-                                Approuver et notifier le SG
+                        <div class="col-md-5 d-flex gap-2 justify-content-md-end">
+                            <button type="submit" name="decision" value="approuve" class="btn btn-success px-3">
+                                Approuver
                             </button>
-                            <button type="submit" name="decision" value="refuse" class="btn btn-outline-danger btn-sm">
+                            <button type="submit" name="decision" value="refuse" class="btn btn-danger px-3">
                                 Refuser
                             </button>
                         </div>
@@ -258,11 +192,130 @@ require_once dirname(__DIR__) . '/includes/header.php';
     </div>
 </div>
 
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="iua-stat-card iua-stat-amber h-100 p-3">
+            <div class="text-muted small text-uppercase fw-semibold">À approuver</div>
+            <div class="fs-2 fw-bold text-warning"><?= $summary['a_approuver'] ?></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="iua-stat-card iua-stat-blue h-100 p-3">
+            <div class="text-muted small text-uppercase fw-semibold">En cours</div>
+            <div class="fs-2 fw-bold text-iua-blue"><?= $summary['en_cours_traitement'] ?></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="iua-stat-card iua-stat-success h-100 p-3">
+            <div class="text-muted small text-uppercase fw-semibold">Résolus</div>
+            <div class="fs-2 fw-bold text-success"><?= $summary['resolus'] ?></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="iua-stat-card iua-stat-purple h-100 p-3">
+            <div class="text-muted small text-uppercase fw-semibold">Sensibles</div>
+            <div class="fs-2 fw-bold text-dark"><?= $summary['sensibles'] ?></div>
+        </div>
+    </div>
+</div>
+
+<div class="iua-card mb-4 overflow-hidden">
+    <div class="p-3 px-4 text-white d-flex justify-content-between align-items-center iua-steel-header">
+        <div>
+            <h2 class="h5 fw-semibold mb-0">Signalements sensibles (Cas graves montés &amp; Suivi)</h2>
+            <small class="text-white text-opacity-75">La Direction décide en dernier ressort sur les cas graves montés par la Directrice de la Corniche.</small>
+        </div>
+        <span class="badge text-bg-light text-dark"><?= count($escalatedSensitive) ?></span>
+    </div>
+    <div class="p-4">
+        <?php if (empty($escalatedSensitive)): ?>
+            <p class="text-muted mb-0">Aucun signalement sensible enregistré.</p>
+        <?php else: ?>
+            <?php foreach ($escalatedSensitive as $rep): ?>
+                <?php
+                $typeLabel = PROBLEM_TYPES[$rep['type_probleme']]['label'] ?? $rep['type_probleme'];
+                $hasPhoto = !empty($rep['photo_mime']) || !empty($rep['photo_path']);
+                ?>
+                <div class="vigie-card-sensitive rounded p-3 mb-3">
+                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+                        <div>
+                            <span class="badge text-bg-dark me-1"><?= e($rep['reference']) ?></span>
+                            <strong class="text-dark"><?= e($typeLabel) ?></strong>
+                            <span class="text-muted">— <?= e($rep['localisation']) ?></span>
+                        </div>
+                        <span class="badge text-bg-<?= e($rep['statut_couleur']) ?>"><?= e($rep['statut_libelle']) ?></span>
+                    </div>
+
+                    <p class="mb-2"><?= nl2br(e($rep['description'])) ?></p>
+
+                    <div class="small text-muted mb-2">
+                        Reçu le <?= e($rep['created_at']) ?>
+                        · Contact : <?= e($rep['contact_etudiant'] ?: 'Anonyme') ?>
+                        <?php if (!empty($rep['escalade_le'])): ?>
+                            · Monté par <?= e($rep['escaladeur_nom'] ?: 'Directrice de la Corniche') ?> le <?= e($rep['escalade_le']) ?>
+                        <?php endif; ?>
+                    </div>
+
+                    <?php if (!empty($rep['note_intervention'])): ?>
+                        <div class="small text-muted mb-2"><strong>Observation Directrice :</strong> <?= e($rep['note_intervention']) ?></div>
+                    <?php endif; ?>
+
+                    <?php if (!empty($rep['motif_decision'])): ?>
+                        <div class="alert alert-light border py-2 px-3 small mb-2">
+                            <strong>Décision finale (<?= e($rep['valideur_nom'] ?: 'Direction IUA') ?>) :</strong>
+                            <?= e($rep['motif_decision']) ?>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if ($hasPhoto): ?>
+                        <div class="mb-3">
+                            <a href="<?= e(app_url('/admin/media.php?id=' . (int) $rep['id'])) ?>" target="_blank">
+                                <img
+                                    src="<?= e(app_url('/admin/media.php?id=' . (int) $rep['id'])) ?>"
+                                    alt="Pièce jointe confidentielle"
+                                    class="vigie-photo-thumb"
+                                >
+                            </a>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if ($rep['statut_code'] === 'monte_direction'): ?>
+                        <form method="post" action="<?= e(app_url('/admin/direction.php')) ?>" class="row g-2 align-items-center pt-2 border-top">
+                            <?= Csrf::input() ?>
+                            <input type="hidden" name="action_type" value="decision_sensible">
+                            <input type="hidden" name="signalement_id" value="<?= (int) $rep['id'] ?>">
+                            <div class="col-md-4">
+                                <select name="mesure" class="form-select form-select-sm" required>
+                                    <option value="">-- Mesure décidée --</option>
+                                    <?php foreach (SENSITIVE_MEASURES as $codeMesure => $libMesure): ?>
+                                        <option value="<?= e($codeMesure) ?>"><?= e($libMesure) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-5">
+                                <input
+                                    type="text"
+                                    name="motif_decision"
+                                    class="form-control form-control-sm"
+                                    placeholder="Précisions sur la décision (facultatif)"
+                                >
+                            </div>
+                            <div class="col-md-3 d-grid">
+                                <button type="submit" class="btn btn-iua-primary btn-sm">Décider en dernier</button>
+                            </div>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        <?php endif; ?>
+    </div>
+</div>
+
 <div class="iua-card mb-4 overflow-hidden">
     <div class="iua-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div>
-            <h2 class="h5 fw-semibold text-iua-navy mb-0">Signalements routés au SG</h2>
-            <small class="text-muted">Consultation en lecture seule des demandes transmises directement au surveillant général.</small>
+            <h2 class="h6 fw-semibold text-iua-deep mb-0">Signalements routés au surveillant (lecture seule)</h2>
+            <small class="text-muted">Suivi rapide des petits signalements et de leur délai de traitement.</small>
         </div>
         <span class="badge text-bg-info"><?= count($routedSgReports) ?></span>
     </div>
@@ -272,43 +325,35 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 <thead class="table-light">
                     <tr>
                         <th>Référence</th>
-                        <th>Type &amp; Description</th>
+                        <th>Type</th>
                         <th>Localisation</th>
                         <th>Statut</th>
-                        <th>Vacataire assigné</th>
-                        <th>Envoi / Délai</th>
+                        <th>Délai</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($routedSgReports)): ?>
                         <tr>
-                            <td colspan="6" class="text-center text-muted py-3">
-                                Aucun signalement routé directement au surveillant général pour le moment.
+                            <td colspan="5" class="text-center text-muted py-3">
+                                Aucun signalement routé directement au surveillant général.
                             </td>
                         </tr>
                     <?php else: ?>
                         <?php foreach ($routedSgReports as $sgRep): ?>
                             <tr>
                                 <td class="fw-semibold"><?= e($sgRep['reference']) ?></td>
-                                <td>
-                                    <div class="fw-semibold">
-                                        <?= e(PROBLEM_TYPES[$sgRep['type_probleme']]['label'] ?? $sgRep['type_probleme']) ?>
-                                    </div>
-                                    <div class="small text-muted"><?= e(mb_strimwidth((string) $sgRep['description'], 0, 90, '...')) ?></div>
-                                </td>
-                                <td><?= e($sgRep['localisation'] ?: '—') ?></td>
+                                <td><?= e(PROBLEM_TYPES[$sgRep['type_probleme']]['label'] ?? $sgRep['type_probleme']) ?></td>
+                                <td><?= e($sgRep['localisation']) ?></td>
                                 <td>
                                     <span class="badge text-bg-<?= e($sgRep['statut_couleur']) ?>">
                                         <?= e($sgRep['statut_libelle']) ?>
                                     </span>
                                 </td>
-                                <td><?= e($sgRep['vacataire_nom'] ?: 'Non assigné') ?></td>
                                 <td class="small text-muted">
-                                    <div>Reçu : <?= e($sgRep['created_at']) ?></div>
                                     <?php if (!empty($sgRep['resolu_le'])): ?>
-                                        <div class="text-success">Résolu en <?= (int) $sgRep['heures_ecoulees'] ?> h</div>
+                                        <span class="text-success fw-semibold">Résolu en <?= (int) $sgRep['heures_ecoulees'] ?> h</span>
                                     <?php else: ?>
-                                        <div>En cours depuis <?= (int) $sgRep['heures_ecoulees'] ?> h</div>
+                                        Depuis <?= (int) $sgRep['heures_ecoulees'] ?> h
                                     <?php endif; ?>
                                 </td>
                             </tr>
@@ -320,59 +365,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
     </div>
 </div>
 
-<div class="iua-card mb-4 overflow-hidden">
-    <div class="p-3 px-4 text-white d-flex justify-content-between align-items-center iua-navy-header">
-        <div>
-            <h2 class="h5 fw-semibold mb-0">Signalements sensibles (Direction uniquement)</h2>
-            <small class="text-white-50">Harcèlement &amp; mauvais comportements — Transmis par e-mail à la directrice et verrouillés en lecture seule.</small>
-        </div>
-        <span class="badge text-bg-light text-dark"><?= count($sensitiveReports) ?></span>
-    </div>
-    <div class="p-4">
-        <?php if (empty($sensitiveReports)): ?>
-            <p class="text-muted mb-0">Aucun signalement sensible enregistré.</p>
-        <?php else: ?>
-            <?php foreach ($sensitiveReports as $rep): ?>
-                <?php $typeLabel = PROBLEM_TYPES[$rep['type_probleme']]['label'] ?? $rep['type_probleme']; ?>
-                <div class="vigie-card-sensitive rounded p-3 mb-3">
-                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
-                        <div>
-                            <span class="badge text-bg-dark me-1"><?= e($rep['reference']) ?></span>
-                            <strong class="text-dark"><?= e($typeLabel) ?></strong>
-                            <?php if (!empty($rep['localisation'])): ?>
-                                <span class="text-muted">— <?= e($rep['localisation']) ?></span>
-                            <?php endif; ?>
-                        </div>
-                        <span class="badge text-bg-secondary">Verrouillé — Non modifiable</span>
-                    </div>
-
-                    <p class="mb-2"><?= nl2br(e($rep['description'])) ?></p>
-
-                    <div class="small text-muted">
-                        Reçu le <?= e($rep['created_at']) ?>
-                        · Contact : <?= e($rep['contact_etudiant'] ?: 'Anonyme') ?>
-                    </div>
-
-                    <?php if (!empty($rep['photo_path'])): ?>
-                        <div class="mt-2">
-                            <a href="<?= e(app_url('/admin/media.php?file=' . urlencode((string) $rep['photo_path']))) ?>" target="_blank">
-                                <img
-                                    src="<?= e(app_url('/admin/media.php?file=' . urlencode((string) $rep['photo_path']))) ?>"
-                                    alt="Pièce jointe confidentielle"
-                                    class="vigie-photo-thumb"
-                                >
-                            </a>
-                        </div>
-                    <?php endif; ?>
-                </div>
-            <?php endforeach; ?>
-        <?php endif; ?>
-    </div>
-</div>
-
 <div class="iua-card overflow-hidden">
     <div class="iua-card-header">
-        <h2 class="h6 fw-semibold text-iua-navy mb-0">Historique récent des décisions (circuit direction)</h2>
+        <h2 class="h6 fw-semibold text-iua-deep mb-0">Historique récent des décisions</h2>
     </div>
     <div class="p-0">
         <div class="table-responsive">
@@ -384,7 +379,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <th>Localisation</th>
                         <th>Statut</th>
                         <th>Décidé par</th>
-                        <th>Date</th>
+                        <th>Détail &amp; Date</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -395,14 +390,19 @@ require_once dirname(__DIR__) . '/includes/header.php';
                             <tr>
                                 <td class="fw-semibold"><?= e($row['reference']) ?></td>
                                 <td><?= e(PROBLEM_TYPES[$row['type_probleme']]['label'] ?? $row['type_probleme']) ?></td>
-                                <td><?= e($row['localisation'] ?: '—') ?></td>
+                                <td><?= e($row['localisation']) ?></td>
                                 <td>
                                     <span class="badge text-bg-<?= e($row['statut_couleur']) ?>">
                                         <?= e($row['statut_libelle']) ?>
                                     </span>
                                 </td>
-                                <td><?= e($row['valideur_nom'] ?: '—') ?></td>
-                                <td class="small text-muted"><?= e($row['valide_le'] ?: $row['created_at']) ?></td>
+                                <td class="fw-semibold"><?= e($row['acteur_nom']) ?></td>
+                                <td class="small text-muted">
+                                    <?php if (!empty($row['commentaire'])): ?>
+                                        <div><?= e($row['commentaire']) ?></div>
+                                    <?php endif; ?>
+                                    <div><?= e($row['created_at']) ?></div>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>

@@ -5,7 +5,10 @@ require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
 $existingUser = Auth::user();
 if ($existingUser !== null) {
-    header('Location: ' . Auth::homeUrlForRole((string) $existingUser['role']));
+    $target = (int) ($existingUser['doit_changer_mdp'] ?? 0) === 1
+        ? app_url('/admin/changer_mot_de_passe.php')
+        : Auth::homeUrlForRole((string) $existingUser['role']);
+    header('Location: ' . $target);
     exit;
 }
 
@@ -24,12 +27,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $user = Auth::login($emailValue, $password);
             if ($user !== null) {
-                header('Location: ' . Auth::homeUrlForRole((string) $user['role']));
+                $target = (int) ($user['doit_changer_mdp'] ?? 0) === 1
+                    ? app_url('/admin/changer_mot_de_passe.php')
+                    : Auth::homeUrlForRole((string) $user['role']);
+                header('Location: ' . $target);
                 exit;
             }
             $error = 'Identifiants invalides ou compte désactivé.';
-        } catch (DomainException $e) {
-            $error = $e->getMessage();
         } catch (Throwable $e) {
             error_log('[Vigie IUA Login] ' . $e->getMessage());
             $error = 'Service d\'authentification temporairement indisponible.';
@@ -44,9 +48,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
     <div class="col-md-6 col-lg-5">
         <div class="iua-card">
             <div class="iua-card-header">
-                <h1 class="h5 fw-semibold text-iua-navy mb-1">Connexion — Espace Administration</h1>
+                <h1 class="h5 fw-semibold text-iua-deep mb-1">Connexion — Espace Administration</h1>
                 <p class="text-muted small mb-0">
-                    Accès réservé (Direction, Directrice Corniche, Surveillant général, Administrateur).
+                    Accès réservé (Direction IUA, Directrice de la Corniche, Surveillant général, Administrateur).
                 </p>
             </div>
             <div class="p-4">
@@ -58,7 +62,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <?= Csrf::input() ?>
 
                     <div class="mb-3">
-                        <label for="email" class="form-label fw-semibold text-iua-navy">Adresse e-mail</label>
+                        <label for="email" class="form-label fw-semibold text-iua-deep">Adresse e-mail</label>
                         <input
                             type="email"
                             class="form-control"
@@ -72,7 +76,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     </div>
 
                     <div class="mb-4">
-                        <label for="password" class="form-label fw-semibold text-iua-navy">Mot de passe</label>
+                        <label for="password" class="form-label fw-semibold text-iua-deep">Mot de passe</label>
                         <input
                             type="password"
                             class="form-control"

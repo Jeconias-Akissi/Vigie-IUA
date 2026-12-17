@@ -12,18 +12,19 @@ final class MailService
             $signalement['reference']
         );
 
+        $hasPhoto = !empty($signalement['photo_mime']) || !empty($signalement['photo_path']);
         $corps = implode("\n", [
             'Madame la Directrice du département de la Corniche,',
             '',
             'Un signalement sensible vient d\'être enregistré sur Vigie IUA.',
-            'Il est visible uniquement par la direction et ne peut plus être modifié.',
+            'Il est confidentiel et réservé à la Directrice de la Corniche et à la Direction.',
             '',
             'Référence        : ' . $signalement['reference'],
             'Type de problème : ' . $typeLabel,
             'Localisation     : ' . ($signalement['localisation'] ?: 'Non précisée'),
             'Date d\'envoi     : ' . $signalement['created_at'],
             'Contact étudiant : ' . ($signalement['contact_etudiant'] ?: 'Anonyme'),
-            'Pièce jointe     : ' . ($signalement['photo_path'] ? 'Oui (consultable dans l\'espace Directrice / Direction)' : 'Aucune'),
+            'Pièce jointe     : ' . ($hasPhoto ? 'Oui (consultable dans votre espace)' : 'Aucune'),
             '',
             'Description :',
             $signalement['description'],
@@ -37,11 +38,43 @@ final class MailService
         }
     }
 
+    public static function sendSensitiveEscalationNotification(array $signalement, string $directriceNom): void
+    {
+        $typeLabel = PROBLEM_TYPES[$signalement['type_probleme']]['label'] ?? $signalement['type_probleme'];
+        $sujet = sprintf(
+            '[Vigie IUA - ESCALADE] Cas grave monté à la Direction — %s (%s)',
+            $signalement['reference'],
+            $typeLabel
+        );
+
+        $corps = implode("\n", [
+            'Direction IUA,',
+            '',
+            'La Directrice de la Corniche a fait monter un signalement sensible pour décision finale.',
+            '',
+            'Référence        : ' . $signalement['reference'],
+            'Type de problème : ' . $typeLabel,
+            'Localisation     : ' . ($signalement['localisation'] ?: 'Non précisée'),
+            'Transmis par     : ' . $directriceNom,
+            'Observation      : ' . ($signalement['note_intervention'] ?: 'Aucune'),
+            '',
+            'Description :',
+            $signalement['description'],
+            '',
+            '---',
+            'Vigie IUA — Campus de la Corniche (Institut Universitaire d\'Abidjan)',
+        ]);
+
+        foreach (self::getDirectionEmails() as $email) {
+            self::dispatch((int) $signalement['id'], $email, $sujet, $corps);
+        }
+    }
+
     public static function sendApprovalNotification(array $signalement, string $directionNom): void
     {
         $typeLabel = PROBLEM_TYPES[$signalement['type_probleme']]['label'] ?? $signalement['type_probleme'];
         $sujet = sprintf(
-            '[Vigie IUA] Signalement approuvé à traiter — %s (%s)',
+            '[Vigie IUA] Signalement approuvé à suivre — %s (%s)',
             $signalement['reference'],
             $typeLabel
         );
@@ -49,8 +82,8 @@ final class MailService
         $corps = implode("\n", [
             'Monsieur le Surveillant Général,',
             '',
-            'Un signalement vient d\'être approuvé par la direction pour le campus de la Corniche.',
-            'Merci de le confier à un vacataire et d\'en suivre la résolution depuis votre espace.',
+            'Un signalement vient d\'être approuvé par la Direction IUA pour le campus de la Corniche.',
+            'Merci de veiller à la réalisation des travaux et de mettre à jour son avancement.',
             '',
             'Référence        : ' . $signalement['reference'],
             'Type de problème : ' . $typeLabel,
@@ -83,7 +116,7 @@ final class MailService
             'Monsieur le Surveillant Général,',
             '',
             'Un signalement réglable rapidement vient de vous être transmis directement sur Vigie IUA.',
-            'Merci de le confier à un vacataire et d\'en suivre la résolution.',
+            'Merci de suivre son traitement depuis votre espace.',
             '',
             'Référence        : ' . $signalement['reference'],
             'Type de problème : ' . $typeLabel,
@@ -106,6 +139,11 @@ final class MailService
     private static function getDirectriceEmails(): array
     {
         return self::getRoleEmails('directrice_corniche', EMAIL_DIRECTRICE_CORNICHE);
+    }
+
+    private static function getDirectionEmails(): array
+    {
+        return self::getRoleEmails('direction', EMAIL_DIRECTION_IUA);
     }
 
     private static function getSurveillantEmails(): array

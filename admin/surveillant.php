@@ -13,21 +13,13 @@ unset($_SESSION['sg_success'], $_SESSION['sg_error']);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     Csrf::requireValid();
 
-    $action = (string) ($_POST['action'] ?? '');
     $signalementId = (int) ($_POST['signalement_id'] ?? 0);
+    $nouveauStatut = (string) ($_POST['nouveau_statut'] ?? '');
+    $note = (string) ($_POST['note_intervention'] ?? '');
 
     try {
-        if ($action === 'assigner') {
-            $vacataireId = (int) ($_POST['vacataire_id'] ?? 0);
-            $note = (string) ($_POST['note_intervention'] ?? '');
-            SignalementService::assignVacataire($signalementId, $vacataireId, $user, $note);
-            $_SESSION['sg_success'] = 'La demande a bien été confiée au vacataire.';
-        } elseif ($action === 'avancement') {
-            $nouveauStatut = (string) ($_POST['nouveau_statut'] ?? '');
-            $note = (string) ($_POST['note_intervention'] ?? '');
-            SignalementService::updateProgress($signalementId, $nouveauStatut, $user, $note);
-            $_SESSION['sg_success'] = 'L\'avancement a été enregistré.';
-        }
+        SignalementService::updateProgress($signalementId, $nouveauStatut, $user, $note);
+        $_SESSION['sg_success'] = 'Le statut du signalement a bien été mis à jour.';
     } catch (PDOException $e) {
         error_log('[Vigie IUA SG] ' . $e->getMessage());
         $_SESSION['sg_error'] = 'Opération impossible pour le moment.';
@@ -38,171 +30,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['sg_error'] = 'Une erreur technique est survenue.';
     }
 
-    header('Location: ' . app_url('/admin/surveillant.php'));
+    $redirectFiltre = (string) ($_POST['filtre_retour'] ?? 'tous');
+    header('Location: ' . app_url('/admin/surveillant.php?statut=' . urlencode($redirectFiltre)));
     exit;
 }
 
 $filtre = (string) ($_GET['statut'] ?? 'tous');
-$allowedFiltres = ['tous', 'transmis_sg', 'approuve', 'assigne', 'en_cours', 'resolu'];
+$allowedFiltres = ['tous', 'transmis_sg', 'approuve', 'bien_recu', 'en_cours', 'resolu', 'non_resolu'];
 if (!in_array($filtre, $allowedFiltres, true)) {
     $filtre = 'tous';
 }
 
-$vacataires = $pdo->query(
-    "SELECT id, nom_complet, telephone FROM utilisateurs WHERE role = 'vacataire' AND actif = 1 ORDER BY nom_complet ASC"
-)->fetchAll();
-
-$sql = "SELECT s.*, st.code AS statut_code, st.libelle AS statut_libelle, st.couleur AS statut_couleur,
-               uv.nom_complet AS vacataire_nom
+$sql = "SELECT s.id, s.reference, s.type_probleme, s.localisation, s.description, s.photo_path, s.photo_mime,
+               s.motif_decision, s.note_intervention, s.valide_par, s.valide_le, s.resolu_le, s.created_at,
+               st.code AS statut_code, st.libelle AS statut_libelle, st.couleur AS statut_couleur
         FROM signalements s
         INNER JOIN statuts st ON st.id = s.statut_id
-        LEFT JOIN utilisateurs uv ON uv.id = s.vacataire_id
         WHERE s.est_sensible = 0
-          AND st.code IN ('transmis_sg', 'approuve', 'assigne', 'en_cours', 'resolu')";
+          AND st.code IN ('transmis_sg', 'approuve', 'bien_recu', 'en_cours', 'resolu', 'non_resolu')";
 
 $params = [];
 if ($filtre !== 'tous') {
     $sql .= ' AND st.code = :filtre';
     $params[':filtre'] = $filtre;
 }
-$sql .= ' ORDER BY FIELD(st.code, \'transmis_sg\', \'approuve\', \'assigne\', \'en_cours\', \'resolu\'), s.created_at DESC';
+$sql .= ' ORDER BY FIELD(st.code, \'transmis_sg\', \'approuve\', \'bien_recu\', \'en_cours\', \'non_resolu\', \'resolu\'), s.created_at DESC';
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $demandes = $stmt->fetchAll();
 
-$directSgDemandes = [];
-$autresDemandes = [];
-foreach ($demandes as $dem) {
-    if ($filtre === 'tous' && $dem['statut_code'] === 'transmis_sg') {
-        $directSgDemandes[] = $dem;
-    } else {
-        $autresDemandes[] = $dem;
-    }
-}
-
 $countsRow = $pdo->query(
     "SELECT
         SUM(CASE WHEN st.code = 'transmis_sg' THEN 1 ELSE 0 END) AS directs_sg,
-        SUM(CASE WHEN st.code = 'approuve' THEN 1 ELSE 0 END) AS a_confier,
-        SUM(CASE WHEN st.code IN ('assigne', 'en_cours') THEN 1 ELSE 0 END) AS en_suivi,
-        SUM(CASE WHEN st.code = 'resolu' THEN 1 ELSE 0 END) AS resolus
+        SUM(CASE WHEN st.code = 'approuve' THEN 1 ELSE 0 END) AS approuves_dir,
+        SUM(CASE WHEN st.code IN ('bien_recu', 'en_cours') THEN 1 ELSE 0 END) AS en_traitement,
+        SUM(CASE WHEN st.code = 'resolu' THEN 1 ELSE 0 END) AS resolus,
+        SUM(CASE WHEN st.code = 'non_resolu' THEN 1 ELSE 0 END) AS non_resolus
      FROM signalements s
      INNER JOIN statuts st ON st.id = s.statut_id
      WHERE s.est_sensible = 0"
 )->fetch() ?: [];
-
-$renderDemandeCard = function (array $dem) use ($vacataires): void {
-    $typeLabel = PROBLEM_TYPES[$dem['type_probleme']]['label'] ?? $dem['type_probleme'];
-    $estDirect = $dem['valide_par'] === null;
-    ?>
-    <div class="iua-card mb-3 p-4">
-        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
-            <div>
-                <span class="badge text-bg-dark me-1"><?= e($dem['reference']) ?></span>
-                <strong><?= e($typeLabel) ?></strong>
-                <?php if (!empty($dem['localisation'])): ?>
-                    <span class="text-muted">— <?= e($dem['localisation']) ?></span>
-                <?php endif; ?>
-            </div>
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <?php if ($estDirect): ?>
-                    <span class="badge text-bg-light border text-iua-navy">Circuit direct SG</span>
-                <?php else: ?>
-                    <span class="badge text-bg-light border text-primary">Approuvé Direction</span>
-                <?php endif; ?>
-                <span class="badge text-bg-<?= e($dem['statut_couleur']) ?>"><?= e($dem['statut_libelle']) ?></span>
-            </div>
-        </div>
-
-        <p class="mb-2"><?= nl2br(e($dem['description'])) ?></p>
-
-        <div class="small text-muted mb-2">
-            <?php if ($estDirect): ?>
-                Reçu directement le <?= e($dem['created_at']) ?>
-            <?php else: ?>
-                Approuvé le <?= e($dem['valide_le'] ?: $dem['created_at']) ?>
-            <?php endif; ?>
-            <?php if (!empty($dem['vacataire_nom'])): ?>
-                · Vacataire assigné : <strong><?= e($dem['vacataire_nom']) ?></strong>
-            <?php endif; ?>
-            <?php if (!empty($dem['resolu_le'])): ?>
-                · Résolu le <?= e($dem['resolu_le']) ?>
-            <?php endif; ?>
-        </div>
-
-        <?php if (!empty($dem['motif_decision'])): ?>
-            <div class="small text-muted mb-2"><strong>Note direction :</strong> <?= e($dem['motif_decision']) ?></div>
-        <?php endif; ?>
-        <?php if (!empty($dem['note_intervention'])): ?>
-            <div class="small text-muted mb-2"><strong>Note d'intervention :</strong> <?= e($dem['note_intervention']) ?></div>
-        <?php endif; ?>
-
-        <?php if (!empty($dem['photo_path'])): ?>
-            <div class="mb-3">
-                <a href="<?= e(app_url('/admin/media.php?file=' . urlencode((string) $dem['photo_path']))) ?>" target="_blank">
-                    <img
-                        src="<?= e(app_url('/admin/media.php?file=' . urlencode((string) $dem['photo_path']))) ?>"
-                        alt="Photo <?= e($dem['reference']) ?>"
-                        class="vigie-photo-thumb"
-                    >
-                </a>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($dem['statut_code'] !== 'resolu'): ?>
-            <div class="row g-3 pt-3 border-top">
-                <div class="col-lg-6">
-                    <form method="post" action="<?= e(app_url('/admin/surveillant.php')) ?>" class="d-flex flex-column gap-2">
-                        <?= Csrf::input() ?>
-                        <input type="hidden" name="action" value="assigner">
-                        <input type="hidden" name="signalement_id" value="<?= (int) $dem['id'] ?>">
-                        <label class="form-label small fw-semibold mb-0">Confier à un vacataire</label>
-                        <div class="input-group input-group-sm">
-                            <select name="vacataire_id" class="form-select" required>
-                                <option value="">-- Choisir un vacataire --</option>
-                                <?php foreach ($vacataires as $vac): ?>
-                                    <option value="<?= (int) $vac['id'] ?>" <?= (int) $dem['vacataire_id'] === (int) $vac['id'] ? 'selected' : '' ?>>
-                                        <?= e($vac['nom_complet']) ?><?= !empty($vac['telephone']) ? ' (' . e($vac['telephone']) . ')' : '' ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                            <button type="submit" class="btn btn-primary">Confier</button>
-                        </div>
-                        <input type="text" name="note_intervention" class="form-control form-control-sm" placeholder="Consigne pour le vacataire (facultatif)">
-                    </form>
-                </div>
-
-                <div class="col-lg-6">
-                    <form method="post" action="<?= e(app_url('/admin/surveillant.php')) ?>" class="d-flex flex-column gap-2">
-                        <?= Csrf::input() ?>
-                        <input type="hidden" name="action" value="avancement">
-                        <input type="hidden" name="signalement_id" value="<?= (int) $dem['id'] ?>">
-                        <label class="form-label small fw-semibold mb-0">Mettre à jour l'avancement</label>
-                        <div class="input-group input-group-sm">
-                            <select name="nouveau_statut" class="form-select" required>
-                                <option value="assigne" <?= $dem['statut_code'] === 'assigne' ? 'selected' : '' ?>>Confié à un vacataire</option>
-                                <option value="en_cours" <?= $dem['statut_code'] === 'en_cours' ? 'selected' : '' ?>>En cours de résolution</option>
-                                <option value="resolu">Résolu</option>
-                            </select>
-                            <button type="submit" class="btn btn-success">Enregistrer</button>
-                        </div>
-                        <input type="text" name="note_intervention" class="form-control form-control-sm" placeholder="Compte-rendu d'avancement (facultatif)">
-                    </form>
-                </div>
-            </div>
-        <?php endif; ?>
-    </div>
-    <?php
-};
 
 $pageTitle = 'Espace Surveillant Général';
 require_once dirname(__DIR__) . '/includes/header.php';
 ?>
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
     <div>
-        <h1 class="h3 fw-semibold text-iua-navy mb-1">Espace Surveillant Général</h1>
-        <p class="text-muted mb-0">Traitement des signalements directs, des demandes approuvées par la direction, affectation aux vacataires et suivi jusqu'à résolution.</p>
+        <h1 class="h3 fw-semibold text-iua-deep mb-1">Espace Surveillant Général</h1>
+        <p class="text-muted mb-0">Suivi des signalements directs et des demandes approuvées par la Direction jusqu'à résolution.</p>
     </div>
 </div>
 
@@ -216,92 +92,141 @@ require_once dirname(__DIR__) . '/includes/header.php';
 <div class="row g-3 mb-4">
     <div class="col-6 col-md-3">
         <div class="iua-stat-card iua-stat-blue p-3">
-            <div class="text-muted small text-uppercase fw-semibold">Signalements directs</div>
+            <div class="text-muted small text-uppercase fw-semibold">Directs</div>
             <div class="fs-2 fw-bold text-info"><?= (int) ($countsRow['directs_sg'] ?? 0) ?></div>
         </div>
     </div>
     <div class="col-6 col-md-3">
         <div class="iua-stat-card p-3">
             <div class="text-muted small text-uppercase fw-semibold">Approuvés Direction</div>
-            <div class="fs-2 fw-bold text-iua-blue"><?= (int) ($countsRow['a_confier'] ?? 0) ?></div>
+            <div class="fs-2 fw-bold text-iua-blue"><?= (int) ($countsRow['approuves_dir'] ?? 0) ?></div>
         </div>
     </div>
     <div class="col-6 col-md-3">
         <div class="iua-stat-card iua-stat-navy p-3">
-            <div class="text-muted small text-uppercase fw-semibold">En cours / Confiés</div>
-            <div class="fs-2 fw-bold text-iua-navy"><?= (int) ($countsRow['en_suivi'] ?? 0) ?></div>
+            <div class="text-muted small text-uppercase fw-semibold">En traitement</div>
+            <div class="fs-2 fw-bold text-iua-deep"><?= (int) ($countsRow['en_traitement'] ?? 0) ?></div>
         </div>
     </div>
     <div class="col-6 col-md-3">
         <div class="iua-stat-card iua-stat-success p-3">
-            <div class="text-muted small text-uppercase fw-semibold">Résolus</div>
-            <div class="fs-2 fw-bold text-success"><?= (int) ($countsRow['resolus'] ?? 0) ?></div>
+            <div class="text-muted small text-uppercase fw-semibold">Résolus / Non résolus</div>
+            <div class="fs-2 fw-bold text-success">
+                <?= (int) ($countsRow['resolus'] ?? 0) ?>
+                <span class="fs-6 text-danger fw-normal">/ <?= (int) ($countsRow['non_resolus'] ?? 0) ?></span>
+            </div>
         </div>
     </div>
 </div>
 
 <ul class="nav nav-pills mb-4 gap-2">
     <li class="nav-item">
-        <a class="nav-link <?= $filtre === 'tous' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=tous')) ?>">Toutes</a>
+        <a class="nav-link <?= $filtre === 'tous' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=tous')) ?>">Tous</a>
     </li>
     <li class="nav-item">
-        <a class="nav-link <?= $filtre === 'transmis_sg' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=transmis_sg')) ?>">Signalements directs</a>
+        <a class="nav-link <?= $filtre === 'transmis_sg' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=transmis_sg')) ?>">Directs</a>
     </li>
     <li class="nav-item">
-        <a class="nav-link <?= $filtre === 'approuve' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=approuve')) ?>">Approuvées Direction</a>
+        <a class="nav-link <?= $filtre === 'approuve' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=approuve')) ?>">Approuvés Direction</a>
     </li>
     <li class="nav-item">
-        <a class="nav-link <?= $filtre === 'assigne' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=assigne')) ?>">Confiées</a>
+        <a class="nav-link <?= $filtre === 'bien_recu' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=bien_recu')) ?>">Bien reçu</a>
     </li>
     <li class="nav-item">
         <a class="nav-link <?= $filtre === 'en_cours' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=en_cours')) ?>">En cours</a>
     </li>
     <li class="nav-item">
-        <a class="nav-link <?= $filtre === 'resolu' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=resolu')) ?>">Résolues</a>
+        <a class="nav-link <?= $filtre === 'resolu' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=resolu')) ?>">Résolus</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link <?= $filtre === 'non_resolu' ? 'active' : 'bg-white border' ?>" href="<?= e(app_url('/admin/surveillant.php?statut=non_resolu')) ?>">Non résolus</a>
     </li>
 </ul>
 
-<?php if ($filtre === 'tous'): ?>
-    <div class="mb-4">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h2 class="h5 fw-semibold text-iua-navy mb-0">Signalements directs (en attente d'affectation)</h2>
-            <span class="badge text-bg-info"><?= count($directSgDemandes) ?></span>
-        </div>
-        <?php if (empty($directSgDemandes)): ?>
-            <div class="iua-card p-4 text-muted mb-4">
-                Aucun signalement direct en attente d'affectation.
-            </div>
-        <?php else: ?>
-            <?php foreach ($directSgDemandes as $dem): ?>
-                <?php $renderDemandeCard($dem); ?>
-            <?php endforeach; ?>
-        <?php endif; ?>
-    </div>
-
-    <div>
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h2 class="h5 fw-semibold text-iua-navy mb-0">Demandes approuvées par la Direction et interventions suivies</h2>
-            <span class="badge text-bg-primary"><?= count($autresDemandes) ?></span>
-        </div>
-        <?php if (empty($autresDemandes)): ?>
-            <div class="iua-card p-4 text-muted">
-                Aucune demande approuvée ou en cours de suivi pour le moment.
-            </div>
-        <?php else: ?>
-            <?php foreach ($autresDemandes as $dem): ?>
-                <?php $renderDemandeCard($dem); ?>
-            <?php endforeach; ?>
-        <?php endif; ?>
+<?php if (empty($demandes)): ?>
+    <div class="iua-card p-4 text-muted">
+        Aucun signalement ne correspond à ce filtre.
     </div>
 <?php else: ?>
-    <?php if (empty($autresDemandes)): ?>
-        <div class="iua-card p-4 text-muted">
-            Aucune demande ne correspond à ce filtre.
+    <?php foreach ($demandes as $dem): ?>
+        <?php
+        $typeLabel = PROBLEM_TYPES[$dem['type_probleme']]['label'] ?? $dem['type_probleme'];
+        $estDirect = $dem['valide_par'] === null;
+        $hasPhoto = !empty($dem['photo_mime']) || !empty($dem['photo_path']);
+        ?>
+        <div class="iua-card mb-3 p-4">
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+                <div>
+                    <span class="badge text-bg-dark me-1"><?= e($dem['reference']) ?></span>
+                    <strong><?= e($typeLabel) ?></strong>
+                    <span class="text-muted">— <?= e($dem['localisation']) ?></span>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="badge text-bg-light border text-iua-deep">
+                        <?= $estDirect ? 'Signalement direct' : 'Approuvé Direction' ?>
+                    </span>
+                    <span class="badge text-bg-<?= e($dem['statut_couleur']) ?>"><?= e($dem['statut_libelle']) ?></span>
+                </div>
+            </div>
+
+            <p class="mb-2"><?= nl2br(e($dem['description'])) ?></p>
+
+            <div class="small text-muted mb-2">
+                <?= $estDirect ? 'Reçu le ' . e($dem['created_at']) : 'Approuvé le ' . e($dem['valide_le'] ?: $dem['created_at']) ?>
+                <?php if (!empty($dem['resolu_le'])): ?>
+                    · Résolu le <?= e($dem['resolu_le']) ?>
+                <?php endif; ?>
+            </div>
+
+            <?php if (!empty($dem['motif_decision'])): ?>
+                <div class="small text-muted mb-2"><strong>Note direction :</strong> <?= e($dem['motif_decision']) ?></div>
+            <?php endif; ?>
+            <?php if (!empty($dem['note_intervention'])): ?>
+                <div class="small text-muted mb-2"><strong>Compte-rendu :</strong> <?= e($dem['note_intervention']) ?></div>
+            <?php endif; ?>
+
+            <?php if ($hasPhoto): ?>
+                <div class="mb-3">
+                    <a href="<?= e(app_url('/admin/media.php?id=' . (int) $dem['id'])) ?>" target="_blank">
+                        <img
+                            src="<?= e(app_url('/admin/media.php?id=' . (int) $dem['id'])) ?>"
+                            alt="Photo <?= e($dem['reference']) ?>"
+                            class="vigie-photo-thumb"
+                        >
+                    </a>
+                </div>
+            <?php endif; ?>
+
+            <form method="post" action="<?= e(app_url('/admin/surveillant.php')) ?>" class="pt-3 border-top">
+                <?= Csrf::input() ?>
+                <input type="hidden" name="signalement_id" value="<?= (int) $dem['id'] ?>">
+                <input type="hidden" name="filtre_retour" value="<?= e($filtre) ?>">
+
+                <div class="mb-3">
+                    <input
+                        type="text"
+                        name="note_intervention"
+                        class="form-control form-control-sm"
+                        placeholder="Compte-rendu d'intervention (facultatif)"
+                    >
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" name="nouveau_statut" value="bien_recu" class="btn btn-outline-info btn-sm">
+                        Bien reçu
+                    </button>
+                    <button type="submit" name="nouveau_statut" value="en_cours" class="btn btn-iua-primary btn-sm">
+                        En cours de résolution
+                    </button>
+                    <button type="submit" name="nouveau_statut" value="resolu" class="btn btn-success btn-sm">
+                        Résolu
+                    </button>
+                    <button type="submit" name="nouveau_statut" value="non_resolu" class="btn btn-outline-danger btn-sm">
+                        Non résolu
+                    </button>
+                </div>
+            </form>
         </div>
-    <?php else: ?>
-        <?php foreach ($autresDemandes as $dem): ?>
-            <?php $renderDemandeCard($dem); ?>
-        <?php endforeach; ?>
-    <?php endif; ?>
+    <?php endforeach; ?>
 <?php endif; ?>
 <?php require_once dirname(__DIR__) . '/includes/footer.php'; ?>

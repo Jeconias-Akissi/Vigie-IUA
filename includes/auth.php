@@ -41,7 +41,7 @@ final class Auth
 
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
-            'SELECT id, nom_complet, email, mot_de_passe_hash, role, telephone, actif
+            'SELECT id, nom_complet, email, mot_de_passe_hash, role, telephone, actif, doit_changer_mdp
              FROM utilisateurs
              WHERE email = :email
              LIMIT 1'
@@ -57,8 +57,8 @@ final class Auth
             return null;
         }
 
-        if ((string) $user['role'] === 'vacataire') {
-            throw new DomainException("Accès non autorisé — l'espace vacataire a été supprimé.");
+        if (!array_key_exists((string) $user['role'], ROLE_LABELS)) {
+            return null;
         }
 
         if (password_needs_rehash((string) $user['mot_de_passe_hash'], PASSWORD_DEFAULT)) {
@@ -76,6 +76,34 @@ final class Auth
         $_SESSION['user_role'] = (string) $user['role'];
 
         return self::user();
+    }
+
+    public static function changePassword(int $userId, string $currentPassword, string $newPassword): void
+    {
+        if (mb_strlen($newPassword) < 8) {
+            throw new InvalidArgumentException('Le nouveau mot de passe doit contenir au moins 8 caractères.');
+        }
+
+        if ($currentPassword === $newPassword) {
+            throw new InvalidArgumentException('Le nouveau mot de passe doit être différent du mot de passe actuel.');
+        }
+
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare('SELECT mot_de_passe_hash FROM utilisateurs WHERE id = :id AND actif = 1 LIMIT 1');
+        $stmt->execute([':id' => $userId]);
+        $hash = $stmt->fetchColumn();
+
+        if (!is_string($hash) || !password_verify($currentPassword, $hash)) {
+            throw new InvalidArgumentException('Le mot de passe actuel est incorrect.');
+        }
+
+        $upd = $pdo->prepare(
+            'UPDATE utilisateurs SET mot_de_passe_hash = :hash, doit_changer_mdp = 0 WHERE id = :id'
+        );
+        $upd->execute([
+            ':hash' => password_hash($newPassword, PASSWORD_DEFAULT),
+            ':id' => $userId,
+        ]);
     }
 
     public static function logout(): void
@@ -118,7 +146,7 @@ final class Auth
         try {
             $pdo = Database::getConnection();
             $stmt = $pdo->prepare(
-                'SELECT id, nom_complet, email, role, telephone, actif, created_at
+                'SELECT id, nom_complet, email, role, telephone, actif, doit_changer_mdp, created_at
                  FROM utilisateurs
                  WHERE id = :id AND actif = 1
                  LIMIT 1'
@@ -130,7 +158,7 @@ final class Auth
             return null;
         }
 
-        if (!$user) {
+        if (!$user || !array_key_exists((string) $user['role'], ROLE_LABELS)) {
             self::logout();
             return null;
         }
@@ -145,7 +173,7 @@ final class Auth
         return self::user() !== null;
     }
 
-    public static function requireRole(array $allowedRoles = []): array
+    public static function requireRole(array $allowedRoles = [], bool $allowPasswordChangePending = false): array
     {
         $user = self::user();
         if ($user === null) {
@@ -153,28 +181,23 @@ final class Auth
             exit;
         }
 
-        if ($user['role'] === 'vacataire') {
-            self::renderForbiddenPage(
-                $user,
-                "Accès non autorisé — l'espace vacataire a été supprimé.",
-                true
-            );
+        if (!$allowPasswordChangePending && (int) ($user['doit_changer_mdp'] ?? 0) === 1) {
+            header('Location: ' . app_url('/admin/changer_mot_de_passe.php'));
+            exit;
         }
 
-        $effectiveAllowed = array_values(array_diff($allowedRoles, ['vacataire']));
-        if ($allowedRoles !== [] && !in_array($user['role'], $effectiveAllowed, true)) {
+        if ($allowedRoles !== [] && !in_array($user['role'], $allowedRoles, true)) {
             $roleLabel = ROLE_LABELS[$user['role']] ?? $user['role'];
             self::renderForbiddenPage(
                 $user,
-                'Votre rôle (<strong>' . e($roleLabel) . '</strong>) n\'a pas accès à cette page.',
-                false
+                'Votre rôle (<strong>' . e($roleLabel) . '</strong>) n\'a pas accès à cette page.'
             );
         }
 
         return $user;
     }
 
-    private static function renderForbiddenPage(array $user, string $messageHtml, bool $showLogout): void
+    private static function renderForbiddenPage(array $user, string $messageHtml): void
     {
         http_response_code(403);
         $home = self::homeUrlForRole((string) $user['role']);
@@ -182,18 +205,11 @@ final class Auth
         echo '<meta name="viewport" content="width=device-width, initial-scale=1.0">';
         echo '<link rel="stylesheet" href="' . e(app_url('/vendor/bootstrap/css/bootstrap.min.css')) . '">';
         echo '<link rel="stylesheet" href="' . e(app_url('/css/style.css')) . '">';
-        echo '</head><body class="bg-light d-flex align-items-center justify-content-center min-vh-100">';
+        echo '</head><body class="bg-white d-flex align-items-center justify-content-center min-vh-100">';
         echo '<div class="card shadow-sm p-4 text-center vigie-error-card">';
         echo '<h1 class="h4 text-danger mb-3">403 — Accès refusé</h1>';
         echo '<p class="text-muted">' . $messageHtml . '</p>';
-        if ($showLogout) {
-            echo '<form method="post" action="' . e(app_url('/admin/logout.php')) . '" class="mt-2">';
-            echo Csrf::input();
-            echo '<button type="submit" class="btn btn-iua-navy">Se déconnecter</button>';
-            echo '</form>';
-        } else {
-            echo '<a class="btn btn-iua-primary mt-2" href="' . e($home) . '">Retour à mon espace</a>';
-        }
+        echo '<a class="btn btn-iua-primary mt-2" href="' . e($home) . '">Retour à mon espace</a>';
         echo '</div></body></html>';
         exit;
     }
@@ -209,8 +225,6 @@ final class Auth
                 return app_url('/admin/directrice.php');
             case 'surveillant_general':
                 return app_url('/admin/surveillant.php');
-            case 'vacataire':
-                return app_url('/admin/index.php');
             default:
                 return app_url('/index.php');
         }
