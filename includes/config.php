@@ -1,15 +1,30 @@
 <?php
 declare(strict_types=1);
 
+function vigie_env(string $key, string $default = ''): string
+{
+    $val = getenv($key);
+    if ($val !== false) {
+        return (string) $val;
+    }
+    if (isset($_ENV[$key])) {
+        return (string) $_ENV[$key];
+    }
+    if (isset($_SERVER[$key])) {
+        return (string) $_SERVER[$key];
+    }
+    return $default;
+}
+
 define('APP_NAME', 'Vigie IUA');
 define('APP_CAMPUS', 'Campus de la Corniche — Institut Universitaire d\'Abidjan');
 
-define('DB_HOST', getenv('VIGIE_DB_HOST') ?: '127.0.0.1');
-define('DB_PORT', getenv('VIGIE_DB_PORT') ?: '3306');
-define('DB_NAME', getenv('VIGIE_DB_NAME') ?: 'vigie_iua');
-define('DB_USER', getenv('VIGIE_DB_USER') ?: 'root');
-define('DB_PASS', getenv('VIGIE_DB_PASS') ?: '');
-define('DB_SSL', in_array(strtolower((string) (getenv('VIGIE_DB_SSL') ?: '0')), ['1', 'true', 'yes'], true));
+define('DB_HOST', vigie_env('VIGIE_DB_HOST') ?: 'localhost');
+define('DB_PORT', vigie_env('VIGIE_DB_PORT') ?: '3306');
+define('DB_NAME', vigie_env('VIGIE_DB_NAME') ?: 'vigie_iua');
+define('DB_USER', vigie_env('VIGIE_DB_USER') ?: 'root');
+define('DB_PASS', vigie_env('VIGIE_DB_PASS', ''));
+define('DB_SSL', in_array(strtolower(vigie_env('VIGIE_DB_SSL', '0')), ['1', 'true', 'yes'], true));
 
 define('EMAIL_DIRECTRICE_CORNICHE', getenv('VIGIE_EMAIL_DIRECTRICE') ?: 'directrice.corniche@iua-ci.org');
 define('EMAIL_SURVEILLANT_GENERAL', getenv('VIGIE_EMAIL_SG') ?: 'surveillant.general@iua-ci.org');
@@ -251,11 +266,29 @@ function app_base_url(): string
     return $base;
 }
 
+function is_https_request(): bool
+{
+    $https = strtolower((string) ($_SERVER['HTTPS'] ?? ''));
+    if ($https !== '' && $https !== 'off') {
+        return true;
+    }
+
+    $forwardedProto = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
+    if ($forwardedProto === 'https') {
+        return true;
+    }
+
+    $requestScheme = strtolower((string) ($_SERVER['REQUEST_SCHEME'] ?? ''));
+    if ($requestScheme === 'https') {
+        return true;
+    }
+
+    return (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443;
+}
+
 function app_origin_url(): string
 {
-    $forwardedProto = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
-    $isHttps = $forwardedProto === 'https' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
-    $scheme = $isHttps ? 'https' : 'http';
+    $scheme = is_https_request() ? 'https' : 'http';
     $host = preg_replace('/[^a-zA-Z0-9.\-:]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'vigie-iua.onrender.com'));
     if ($host === '') {
         $host = 'vigie-iua.onrender.com';

@@ -13,13 +13,15 @@ final class Auth
             return;
         }
 
-        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        $isHttps = is_https_request();
 
         ini_set('session.use_strict_mode', '1');
         ini_set('session.use_only_cookies', '1');
         ini_set('session.cookie_httponly', '1');
-        ini_set('session.cookie_samesite', 'Lax');
+        ini_set('session.cookie_secure', $isHttps ? '1' : '0');
+        if (PHP_VERSION_ID >= 70300) {
+            ini_set('session.cookie_samesite', 'Lax');
+        }
 
         session_name('VIGIE_IUA_SESSID');
         $cookiePath = app_base_url() ?: '/';

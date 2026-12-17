@@ -5,7 +5,10 @@ ErrorDocument 404 /404.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^sitemap\.xml$ sitemap.php [L,QSA]
-    RewriteRule ^admin$ admin/index.php [L,QSA]
+    RewriteRule ^admin/?$ admin/index.php [L,QSA]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^admin/.+$ 404.php [L,QSA]
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(acces-personnel-[a-zA-Z0-9_-]+)/?$ portail.php?gate=$1 [L,QSA]

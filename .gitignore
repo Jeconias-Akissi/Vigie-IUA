@@ -6,3 +6,6 @@ uploads/*.webp
 *.bak*
 .env
 includes/local_secrets.php
+diagnostic_local.php
+Page de connexion (unique entrée) vigie iua.txt
+presentation/
