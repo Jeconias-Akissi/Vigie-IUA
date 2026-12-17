@@ -17,7 +17,11 @@ $fullWidthLayout = !empty($fullWidthLayout);
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= e($fullTitle) ?></title>
     <meta name="description" content="<?= e($metaDescription) ?>">
-    <link rel="canonical" href="<?= e($canonicalUrl) ?>">
+    <?php if (!empty($noIndexMeta)): ?>
+        <meta name="robots" content="noindex, nofollow">
+    <?php else: ?>
+        <link rel="canonical" href="<?= e($canonicalUrl) ?>">
+    <?php endif; ?>
     <meta property="og:site_name" content="Vigie IUA">
     <meta property="og:type" content="website">
     <meta property="og:title" content="<?= e($fullTitle) ?>">
@@ -94,6 +98,13 @@ $fullWidthLayout = !empty($fullWidthLayout);
                             Espace <?= e(ROLE_LABELS[$currentUser['role']] ?? $currentUser['role']) ?>
                         </a>
                     </li>
+                    <?php if ($currentUser['role'] === 'admin'): ?>
+                        <li class="nav-item">
+                            <a class="btn btn-outline-primary btn-sm" href="<?= e(app_url('/admin/journal_connexions.php')) ?>">
+                                Journal connexions
+                            </a>
+                        </li>
+                    <?php endif; ?>
                     <li class="nav-item">
                         <span class="badge rounded-pill text-bg-light border px-3 py-2 text-iua-deep">
                             <?= e($currentUser['nom_complet']) ?>
@@ -107,12 +118,6 @@ $fullWidthLayout = !empty($fullWidthLayout);
                             <?= Csrf::input() ?>
                             <button type="submit" class="btn btn-outline-secondary btn-sm">Déconnexion</button>
                         </form>
-                    </li>
-                <?php else: ?>
-                    <li class="nav-item">
-                        <a class="btn btn-iua-primary btn-sm px-3" href="<?= e(app_url('/admin/login.php')) ?>">
-                            Espace Administration
-                        </a>
                     </li>
                 <?php endif; ?>
             </ul>

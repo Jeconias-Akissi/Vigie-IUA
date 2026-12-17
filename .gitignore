@@ -5,3 +5,4 @@ uploads/*.png
 uploads/*.webp
 *.bak*
 .env
+includes/local_secrets.php

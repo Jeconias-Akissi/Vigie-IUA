@@ -1,11 +1,17 @@
 Options -Indexes
+DirectorySlash Off
+ErrorDocument 404 /404.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^sitemap\.xml$ sitemap.php [L,QSA]
+    RewriteRule ^admin$ admin/index.php [L,QSA]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^(acces-personnel-[a-zA-Z0-9_-]+)/?$ portail.php?gate=$1 [L,QSA]
 </IfModule>
 
-<FilesMatch "(^Dockerfile$|\.(sql|md|txt|log|ini|bak|env|sh|ya?ml)$)">
+<FilesMatch "(^Dockerfile$|^local_secrets\.php$|\.(sql|md|txt|log|ini|bak|env|sh|ya?ml)$)">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

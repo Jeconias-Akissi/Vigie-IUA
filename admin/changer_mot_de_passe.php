@@ -38,6 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $pageTitle = 'Changer mon mot de passe';
+$noIndexMeta = true;
 require_once dirname(__DIR__) . '/includes/header.php';
 ?>
 <div class="row justify-content-center py-4">

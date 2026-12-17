@@ -278,6 +278,41 @@ function app_absolute_url(string $path = ''): string
     return app_origin_url() . app_url($path);
 }
 
+function secret_login_slug(): string
+{
+    static $slug = null;
+    if ($slug !== null) {
+        return $slug;
+    }
+
+    $envSlug = trim((string) getenv('VIGIE_SECRET_LOGIN_SLUG'));
+    if ($envSlug !== '' && preg_match('/^[a-zA-Z0-9_-]{20,100}$/', $envSlug)) {
+        $slug = $envSlug;
+        return $slug;
+    }
+
+    $localFile = INCLUDES_PATH . DIRECTORY_SEPARATOR . 'local_secrets.php';
+    if (is_file($localFile)) {
+        include_once $localFile;
+        if (defined('LOCAL_SECRET_LOGIN_SLUG')) {
+            $localSlug = trim((string) LOCAL_SECRET_LOGIN_SLUG);
+            if ($localSlug !== '' && preg_match('/^[a-zA-Z0-9_-]{20,100}$/', $localSlug)) {
+                $slug = $localSlug;
+                return $slug;
+            }
+        }
+    }
+
+    $slug = '';
+    return $slug;
+}
+
+function secret_login_url(): string
+{
+    $slug = secret_login_slug();
+    return $slug !== '' ? app_url('/' . $slug) : app_url('/index.php');
+}
+
 function e(?string $value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

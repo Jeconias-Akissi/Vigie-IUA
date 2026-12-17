@@ -3,16 +3,21 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
+$user = Auth::user();
+if ($user === null) {
+    Auth::renderNotFound();
+}
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    $user = Auth::user();
-    $target = $user !== null
-        ? Auth::homeUrlForRole((string) $user['role'])
-        : app_url('/admin/login.php');
-    header('Location: ' . $target);
+    header('Location: ' . Auth::homeUrlForRole((string) $user['role']));
     exit;
 }
 
 Csrf::requireValid();
 Auth::logout();
-header('Location: ' . app_url('/admin/login.php'));
+
+$redirect = secret_login_slug() !== ''
+    ? secret_login_url() . '?logged_out=1'
+    : app_url('/index.php');
+header('Location: ' . $redirect);
 exit;

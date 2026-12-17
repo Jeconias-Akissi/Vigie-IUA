@@ -97,6 +97,7 @@ $recentHistory = $pdo->query(
 )->fetchAll();
 
 $pageTitle = 'Espace Direction';
+$noIndexMeta = true;
 require_once dirname(__DIR__) . '/includes/header.php';
 ?>
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">

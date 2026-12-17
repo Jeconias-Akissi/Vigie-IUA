@@ -94,14 +94,24 @@ $users = $pdo->query(
 )->fetchAll();
 
 $pageTitle = 'Gestion des comptes';
+$noIndexMeta = true;
 require_once dirname(__DIR__) . '/includes/header.php';
 ?>
-<div class="mb-4">
+<div class="mb-3">
     <h1 class="h3 fw-semibold text-iua-deep mb-1">Administration — Gestion des comptes</h1>
     <p class="text-muted mb-0">
-        Création des comptes de la direction, de la directrice de la Corniche et du surveillant général (aucune inscription libre).
+        Création des comptes et réinitialisation des mots de passe (aucune inscription libre ni mot de passe oublié).
     </p>
 </div>
+
+<ul class="nav nav-pills mb-4 gap-2">
+    <li class="nav-item">
+        <a class="nav-link active" href="<?= e(app_url('/admin/comptes.php')) ?>">Gestion des comptes</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link bg-white border" href="<?= e(app_url('/admin/journal_connexions.php')) ?>">Journal des connexions</a>
+    </li>
+</ul>
 
 <?php if ($flashSuccess !== null): ?>
     <div class="alert alert-success shadow-sm"><?= e((string) $flashSuccess) ?></div>

@@ -149,6 +149,22 @@ CREATE TABLE IF NOT EXISTS journaux_emails (
         ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS journal_connexions (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    compte VARCHAR(180) NOT NULL,
+    utilisateur_id INT UNSIGNED NULL,
+    adresse_ip VARCHAR(45) NOT NULL,
+    reussite TINYINT(1) NOT NULL DEFAULT 0,
+    motif VARCHAR(120) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_journal_compte_created (compte, reussite, created_at),
+    INDEX idx_journal_ip_created (adresse_ip, reussite, created_at),
+    INDEX idx_journal_created (created_at),
+    CONSTRAINT fk_journal_conn_user
+        FOREIGN KEY (utilisateur_id) REFERENCES utilisateurs(id)
+        ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DROP TRIGGER IF EXISTS trg_signalement_no_update_sensible;
 DROP TRIGGER IF EXISTS trg_signalement_no_delete_sensible;
 

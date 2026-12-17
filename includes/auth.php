@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 final class Auth
 {
+    private const MAX_LOGIN_ATTEMPTS = 5;
+    private const LOCKOUT_MINUTES = 15;
+    private const LOG_RETENTION_MONTHS = 6;
+
     public static function startSession(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) {
@@ -35,30 +39,215 @@ final class Auth
         session_start();
     }
 
-    public static function login(string $email, string $password): ?array
+    public static function getClientIp(): string
+    {
+        $candidates = [];
+        $forwarded = trim((string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+        if ($forwarded !== '') {
+            foreach (explode(',', $forwarded) as $part) {
+                $candidates[] = trim($part);
+            }
+        }
+        if (!empty($_SERVER['REMOTE_ADDR'])) {
+            $candidates[] = trim((string) $_SERVER['REMOTE_ADDR']);
+        }
+
+        foreach ($candidates as $ip) {
+            if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+                return substr($ip, 0, 45);
+            }
+        }
+
+        return '0.0.0.0';
+    }
+
+    public static function purgeOldLoginLogs(?PDO $pdo = null): void
+    {
+        try {
+            $conn = $pdo ?? Database::getConnection();
+            $stmt = $conn->prepare(
+                'DELETE FROM journal_connexions WHERE created_at < DATE_SUB(NOW(), INTERVAL :months MONTH)'
+            );
+            $stmt->execute([':months' => self::LOG_RETENTION_MONTHS]);
+        } catch (Throwable $e) {
+            error_log('[Vigie IUA Purge Login Logs] ' . $e->getMessage());
+        }
+    }
+
+    private static function recordLoginAttempt(
+        PDO $pdo,
+        string $compte,
+        ?int $userId,
+        string $ip,
+        bool $success,
+        string $motif
+    ): void {
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO journal_connexions (compte, utilisateur_id, adresse_ip, reussite, motif)
+                 VALUES (:compte, :uid, :ip, :reussite, :motif)'
+            );
+            $stmt->execute([
+                ':compte' => mb_substr($compte !== '' ? $compte : '(vide)', 0, 180),
+                ':uid' => $userId,
+                ':ip' => substr($ip, 0, 45),
+                ':reussite' => $success ? 1 : 0,
+                ':motif' => mb_substr($motif, 0, 120),
+            ]);
+        } catch (Throwable $e) {
+            error_log('[Vigie IUA Login Log] ' . $e->getMessage());
+        }
+    }
+
+    private static function getLockoutRemainingSeconds(PDO $pdo, string $email, string $ip): int
+    {
+        $maxRemaining = 0;
+
+        try {
+            if ($email !== '') {
+                $lastSuccessStmt = $pdo->prepare(
+                    'SELECT MAX(created_at)
+                     FROM journal_connexions
+                     WHERE compte = :compte
+                       AND reussite = 1
+                       AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)'
+                );
+                $lastSuccessStmt->execute([':compte' => $email]);
+                $lastSuccess = $lastSuccessStmt->fetchColumn();
+
+                $hasLastSuccess = is_string($lastSuccess) && $lastSuccess !== '';
+                if ($hasLastSuccess) {
+                    $acctStmt = $pdo->prepare(
+                        "SELECT COUNT(*) AS cnt,
+                                TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(MAX(created_at), INTERVAL 15 MINUTE)) AS rem
+                         FROM journal_connexions
+                         WHERE compte = :compte
+                           AND reussite = 0
+                           AND COALESCE(motif, '') <> 'Bloqué (verrouillage 15 min)'
+                           AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+                           AND created_at > CAST(:last_success AS DATETIME)"
+                    );
+                    $acctStmt->execute([
+                        ':compte' => $email,
+                        ':last_success' => $lastSuccess,
+                    ]);
+                } else {
+                    $acctStmt = $pdo->prepare(
+                        "SELECT COUNT(*) AS cnt,
+                                TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(MAX(created_at), INTERVAL 15 MINUTE)) AS rem
+                         FROM journal_connexions
+                         WHERE compte = :compte
+                           AND reussite = 0
+                           AND COALESCE(motif, '') <> 'Bloqué (verrouillage 15 min)'
+                           AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)"
+                    );
+                    $acctStmt->execute([':compte' => $email]);
+                }
+                $acctRow = $acctStmt->fetch();
+                if ($acctRow && (int) ($acctRow['cnt'] ?? 0) >= self::MAX_LOGIN_ATTEMPTS) {
+                    $rem = (int) ($acctRow['rem'] ?? 0);
+                    if ($rem > $maxRemaining) {
+                        $maxRemaining = $rem;
+                    }
+                }
+            }
+
+            $ipStmt = $pdo->prepare(
+                "SELECT COUNT(*) AS cnt,
+                        TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(MAX(created_at), INTERVAL 15 MINUTE)) AS rem
+                 FROM journal_connexions
+                 WHERE adresse_ip = :ip
+                   AND reussite = 0
+                   AND COALESCE(motif, '') <> 'Bloqué (verrouillage 15 min)'
+                   AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)"
+            );
+            $ipStmt->execute([':ip' => $ip]);
+            $ipRow = $ipStmt->fetch();
+            if ($ipRow && (int) ($ipRow['cnt'] ?? 0) >= self::MAX_LOGIN_ATTEMPTS) {
+                $rem = (int) ($ipRow['rem'] ?? 0);
+                if ($rem > $maxRemaining) {
+                    $maxRemaining = $rem;
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[Vigie IUA Lockout Check] ' . $e->getMessage());
+        }
+
+        return max(0, $maxRemaining);
+    }
+
+    public static function attemptLogin(string $email, string $password): array
     {
         self::startSession();
 
+        $normalizedEmail = mb_strtolower(trim($email));
+        $ip = self::getClientIp();
         $pdo = Database::getConnection();
+
+        self::purgeOldLoginLogs($pdo);
+
+        $lockedSeconds = self::getLockoutRemainingSeconds($pdo, $normalizedEmail, $ip);
+        if ($lockedSeconds > 0) {
+            self::recordLoginAttempt($pdo, $normalizedEmail, null, $ip, false, 'Bloqué (verrouillage 15 min)');
+            $minutes = (int) max(1, ceil($lockedSeconds / 60));
+            return [
+                'user' => null,
+                'error' => sprintf(
+                    'Trop de tentatives échouées. Connexion bloquée pendant %d minute%s.',
+                    $minutes,
+                    $minutes > 1 ? 's' : ''
+                ),
+            ];
+        }
+
         $stmt = $pdo->prepare(
             'SELECT id, nom_complet, email, mot_de_passe_hash, role, telephone, actif, doit_changer_mdp
              FROM utilisateurs
              WHERE email = :email
              LIMIT 1'
         );
-        $stmt->execute([':email' => mb_strtolower(trim($email))]);
+        $stmt->execute([':email' => $normalizedEmail]);
         $user = $stmt->fetch();
 
-        if (!$user || (int) $user['actif'] !== 1) {
-            return null;
+        if (!$user) {
+            self::recordLoginAttempt($pdo, $normalizedEmail, null, $ip, false, 'Compte inconnu');
+            $nowLocked = self::getLockoutRemainingSeconds($pdo, $normalizedEmail, $ip);
+            return [
+                'user' => null,
+                'error' => $nowLocked > 0
+                    ? 'Identifiants invalides. Connexion bloquée pendant ' . self::LOCKOUT_MINUTES . ' minutes suite à 5 tentatives échouées.'
+                    : 'Identifiants invalides ou compte désactivé.',
+            ];
+        }
+
+        if ((int) $user['actif'] !== 1) {
+            self::recordLoginAttempt($pdo, $normalizedEmail, (int) $user['id'], $ip, false, 'Compte désactivé');
+            $nowLocked = self::getLockoutRemainingSeconds($pdo, $normalizedEmail, $ip);
+            return [
+                'user' => null,
+                'error' => $nowLocked > 0
+                    ? 'Identifiants invalides. Connexion bloquée pendant ' . self::LOCKOUT_MINUTES . ' minutes suite à 5 tentatives échouées.'
+                    : 'Identifiants invalides ou compte désactivé.',
+            ];
         }
 
         if (!password_verify($password, (string) $user['mot_de_passe_hash'])) {
-            return null;
+            self::recordLoginAttempt($pdo, $normalizedEmail, (int) $user['id'], $ip, false, 'Mot de passe invalide');
+            $nowLocked = self::getLockoutRemainingSeconds($pdo, $normalizedEmail, $ip);
+            return [
+                'user' => null,
+                'error' => $nowLocked > 0
+                    ? 'Identifiants invalides. Connexion bloquée pendant ' . self::LOCKOUT_MINUTES . ' minutes suite à 5 tentatives échouées.'
+                    : 'Identifiants invalides ou compte désactivé.',
+            ];
         }
 
         if (!array_key_exists((string) $user['role'], ROLE_LABELS)) {
-            return null;
+            self::recordLoginAttempt($pdo, $normalizedEmail, (int) $user['id'], $ip, false, 'Rôle non autorisé');
+            return [
+                'user' => null,
+                'error' => 'Identifiants invalides ou compte désactivé.',
+            ];
         }
 
         if (password_needs_rehash((string) $user['mot_de_passe_hash'], PASSWORD_DEFAULT)) {
@@ -66,6 +255,8 @@ final class Auth
             $upd = $pdo->prepare('UPDATE utilisateurs SET mot_de_passe_hash = :hash WHERE id = :id');
             $upd->execute([':hash' => $newHash, ':id' => $user['id']]);
         }
+
+        self::recordLoginAttempt($pdo, $normalizedEmail, (int) $user['id'], $ip, true, 'Connexion réussie');
 
         if (!headers_sent()) {
             session_regenerate_id(true);
@@ -75,7 +266,16 @@ final class Auth
         $_SESSION['user_id'] = (int) $user['id'];
         $_SESSION['user_role'] = (string) $user['role'];
 
-        return self::user();
+        return [
+            'user' => self::user(),
+            'error' => null,
+        ];
+    }
+
+    public static function login(string $email, string $password): ?array
+    {
+        $result = self::attemptLogin($email, $password);
+        return $result['user'];
     }
 
     public static function changePassword(int $userId, string $currentPassword, string $newPassword): void
@@ -173,12 +373,20 @@ final class Auth
         return self::user() !== null;
     }
 
+    public static function renderNotFound(): void
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        require ROOT_PATH . DIRECTORY_SEPARATOR . '404.php';
+        exit;
+    }
+
     public static function requireRole(array $allowedRoles = [], bool $allowPasswordChangePending = false): array
     {
         $user = self::user();
         if ($user === null) {
-            header('Location: ' . app_url('/admin/login.php'));
-            exit;
+            self::renderNotFound();
         }
 
         if (!$allowPasswordChangePending && (int) ($user['doit_changer_mdp'] ?? 0) === 1) {

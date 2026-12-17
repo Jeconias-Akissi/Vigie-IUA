@@ -16,7 +16,6 @@
                 <ul class="list-unstyled mb-0 d-grid gap-1">
                     <li><a href="<?= e(app_url('/index.php')) ?>">Signaler un problème</a></li>
                     <li><a href="<?= e(app_url('/suivi.php')) ?>">Suivre un signalement</a></li>
-                    <li><a href="<?= e(app_url('/admin/login.php')) ?>">Espace Administration</a></li>
                 </ul>
             </div>
             <div class="col-md-4">
